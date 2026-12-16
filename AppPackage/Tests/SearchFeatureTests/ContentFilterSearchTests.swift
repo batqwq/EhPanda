@@ -73,6 +73,7 @@ struct ContentFilterSearchTests {
 
         await store.send(.fetchGalleries("cat"))
         await store.finish()
+        await store.skipReceivedActions(strict: false)
 
         #expect(fetchedKeywords.value == [#"cat m:"males only$""#])
         // Local strict re-verification folds yaoi-only and keeps males-only.

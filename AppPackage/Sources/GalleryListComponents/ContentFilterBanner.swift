@@ -1,5 +1,6 @@
 import AppComponents
 public import AppModels
+import AppTools
 import AutomationIdentifiers
 import Resources
 import SFSafeSymbols
@@ -171,6 +172,7 @@ public struct ContentFilterBanner: View {
                                 .padding(.vertical, 4)
                             }
                             .buttonStyle(.plain)
+                            .interactiveHover(.highlight, in: HoverTextButtonShape())
                         }
                     }
                     .padding(.top, 4)
