@@ -417,11 +417,11 @@ public enum GayMode: Int, Codable, Equatable, Hashable, CaseIterable, Identifiab
     public var value: LocalizedStringResource {
         switch self {
         case .off:
-            return .contentFilterGayModeOff
+            return .RLocalizable.contentFilterGayModeOff
         case .standard:
-            return .contentFilterGayModeStandard
+            return .RLocalizable.contentFilterGayModeStandard
         case .strict:
-            return .contentFilterGayModeStrict
+            return .RLocalizable.contentFilterGayModeStrict
         }
     }
 }

@@ -138,19 +138,19 @@ public enum ContentUnknownReason: String, Codable, Equatable, Hashable, Sendable
     public var localizedDescription: LocalizedStringResource {
         switch self {
         case .missingTags:
-            return .contentFilterReasonMissingTags
+            return .RLocalizable.contentFilterReasonMissingTags
         case .insufficientTags:
-            return .contentFilterReasonInsufficientTags
+            return .RLocalizable.contentFilterReasonInsufficientTags
         case .conflictingTags:
-            return .contentFilterReasonConflictingTags
+            return .RLocalizable.contentFilterReasonConflictingTags
         case .tooFewPages:
-            return .contentFilterReasonTooFewPages
+            return .RLocalizable.contentFilterReasonTooFewPages
         case .uncertainColor:
-            return .contentFilterReasonUncertainColor
+            return .RLocalizable.contentFilterReasonUncertainColor
         case .scanPending:
-            return .contentFilterReasonScanPending
+            return .RLocalizable.contentFilterReasonScanPending
         case .scanPaused:
-            return .contentFilterReasonScanPaused
+            return .RLocalizable.contentFilterReasonScanPaused
         }
     }
 }
