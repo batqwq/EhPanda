@@ -1,6 +1,7 @@
 import ApplicationClient
 import AppModels
 import AppTools
+import ClassificationClient
 import ComposableArchitecture
 import CookieClient
 import DetailFeature

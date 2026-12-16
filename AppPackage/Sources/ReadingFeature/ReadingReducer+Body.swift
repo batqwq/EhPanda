@@ -3,6 +3,7 @@ import AppComponents
 import AppLaunchAutomationClient
 import AppModels
 import AppTools
+import ClassificationClient
 import ClipboardClient
 import ComposableArchitecture
 import DownloadClient
