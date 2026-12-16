@@ -50,14 +50,12 @@ struct ContentFilterFavoritesTests {
             $0.classificationClient = .noop
         }
 
-        expectNoDifference(store.state.galleries?.map(\.gid), ["1", "2"])
+        expectNoDifference(store.state.displayedGalleries?.map(\.gid), ["1", "2"])
 
         store.state.$setting.withLock({ $0.applyContentFiltersToFavorites = true })
-        await store.send(.contentFilter(.settingsChanged)) {
-            $0.contentFilter.scanGeneration = 1
-        }
+        await store.send(.contentFilter(.settingsChanged))
         await store.finish()
 
-        expectNoDifference(store.state.galleries?.map(\.gid), ["2"])
+        expectNoDifference(store.state.displayedGalleries?.map(\.gid), ["2"])
     }
 }

@@ -1,5 +1,6 @@
 import AppComponents
 import AppModels
+import ClassificationClient
 import ComposableArchitecture
 import DetailFeature
 import GalleryListComponents

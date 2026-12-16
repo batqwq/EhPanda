@@ -8,6 +8,7 @@ public import DetailFeature
 import GalleryClient
 import HapticsClient
 import Resources
+public import Sharing
 import UIKit
 
 @Reducer

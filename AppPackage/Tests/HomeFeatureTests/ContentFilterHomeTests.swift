@@ -63,7 +63,7 @@ struct ContentFilterHomeTests {
                 tags: [Self.maleTag("yaoi")]
             )
         })
-        var generator = SplitMix64(seed: 11)
+        var generator = SeededGenerator(seed: 11)
         let setting = Setting(gayMode: .standard)
 
         let carousel = HomeClient.arrangedCarousel(
@@ -163,7 +163,6 @@ struct ContentFilterHomeTests {
             $0.loadingState = .idle
             $0.pageNumber = PageNumber(nextCursor: "cursor-1")
             $0.galleries = [filteredOut]
-            $0.contentFilter.scanGeneration = 1
             $0.contentFilter.autoPagedThisCycle = true
         }
         await store.receive(\.fetchMoreGalleries) {
@@ -173,15 +172,13 @@ struct ContentFilterHomeTests {
             $0.footerLoadingState = .idle
             $0.pageNumber = PageNumber(nextCursor: "cursor-2")
             $0.galleries = [filteredOut, filteredOutNext]
-            $0.contentFilter.scanGeneration = 2
         }
         await store.finish()
 
         #expect(requestedCursors.value == ["cursor-1"])
-        #expect(store.state.displayedGalleries.isEmpty)
+        #expect(store.state.filteredGalleries.isEmpty)
 
         await store.send(.contentFilter(.disableFilters)) {
-            $0.contentFilter.scanGeneration = 3
             $0.$setting.withLock({
                 $0.gayMode = .off
                 $0.fullColorOnly = false
@@ -189,7 +186,7 @@ struct ContentFilterHomeTests {
         }
         await store.finish()
 
-        expectNoDifference(store.state.displayedGalleries.map(\.gid), ["10", "11"])
+        expectNoDifference(store.state.filteredGalleries.map(\.gid), ["10", "11"])
     }
 
     @MainActor
@@ -206,7 +203,6 @@ struct ContentFilterHomeTests {
         await popStore.send(.fetchGalleriesDone(.success([excluded]))) {
             $0.loadingState = .idle
             $0.galleries = [excluded]
-            $0.contentFilter.scanGeneration = 1
         }
         await popStore.finish()
 
@@ -216,7 +212,9 @@ struct ContentFilterHomeTests {
             $0.gayMode = .standard
             $0.fullColorOnly = true
         })
-        topState.rawGalleries[ToplistsType.allTime.categoryIndex] = [topItem]
+        topState.type = .allTime
+        topState.rawGalleries[.allTime] = [topItem]
+        topState.rawGalleries[.yesterday] = [Self.makeGallery(gid: "31", tags: [Self.maleTag("yaoi")])]
         topState.contentFilter.scanGeneration = 1
 
         var classification = ClassificationClient.noop
@@ -226,14 +224,31 @@ struct ContentFilterHomeTests {
         let topStore = TestStore(initialState: topState, reducer: ToplistsReducer.init) {
             $0.classificationClient = classification
             $0.continuousClock = clock
+            $0.galleryClient = .noop
         }
         topStore.exhaustivity = .off
 
         await topStore.send(.contentFilter(.settingsChanged))
-        await topStore.send(.binding(.set(\.catType, .yesterday)))
+        await topStore.send(.setToplistsType(.yesterday))
         await clock.advance(by: .milliseconds(500))
         await topStore.finish()
 
         #expect(topStore.state.contentFilter.scanGeneration >= 3)
+    }
+}
+
+private struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+        return value ^ (value >> 31)
     }
 }

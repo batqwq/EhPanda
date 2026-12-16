@@ -77,10 +77,10 @@ extension GalleryContentFilterPresentation {
 
 public struct GalleryContentFilterActions: Sendable {
     public init(
-        toggleUnknown: @escaping @Sendable () -> Void = {},
-        continueSearch: @escaping @Sendable () -> Void = {},
-        resumeScan: @escaping @Sendable () -> Void = {},
-        disableFilters: @escaping @Sendable () -> Void = {}
+        toggleUnknown: @escaping @MainActor () -> Void = {},
+        continueSearch: @escaping @MainActor () -> Void = {},
+        resumeScan: @escaping @MainActor () -> Void = {},
+        disableFilters: @escaping @MainActor () -> Void = {}
     ) {
         self.toggleUnknown = toggleUnknown
         self.continueSearch = continueSearch
@@ -88,10 +88,10 @@ public struct GalleryContentFilterActions: Sendable {
         self.disableFilters = disableFilters
     }
 
-    public let toggleUnknown: @Sendable () -> Void
-    public let continueSearch: @Sendable () -> Void
-    public let resumeScan: @Sendable () -> Void
-    public let disableFilters: @Sendable () -> Void
+    public let toggleUnknown: @MainActor () -> Void
+    public let continueSearch: @MainActor () -> Void
+    public let resumeScan: @MainActor () -> Void
+    public let disableFilters: @MainActor () -> Void
 }
 
 public struct ContentFilterBanner: View {

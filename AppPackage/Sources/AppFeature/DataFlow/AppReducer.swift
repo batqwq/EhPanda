@@ -2,6 +2,7 @@ import AnalyticsClient
 import AppLaunchAutomationClient
 import AppModels
 import AppTools
+import ClassificationClient
 import ComposableArchitecture
 import CookieClient
 import DetailFeature

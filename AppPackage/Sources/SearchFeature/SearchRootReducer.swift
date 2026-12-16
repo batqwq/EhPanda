@@ -1,6 +1,7 @@
 import AnalyticsClient
 public import AppModels
 import AppTools
+import ClassificationClient
 public import ComposableArchitecture
 import DetailFeature
 public import FiltersFeature

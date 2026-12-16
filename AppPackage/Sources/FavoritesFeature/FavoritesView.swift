@@ -2,6 +2,7 @@ public import AppComponents
 import AppModels
 import AppTools
 import AutomationIdentifiers
+import ClassificationClient
 public import ComposableArchitecture
 import CookieClient
 import DateSeekFeature

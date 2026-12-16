@@ -1,5 +1,6 @@
 import AppModels
 @testable import ClassificationClient
+import ComposableArchitecture
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -160,28 +161,28 @@ struct ClassificationClientTests {
 
     @Test
     func pixelDetectorHandlesGrayscaleWatermarkSepiaColorAndOutOfBoundsSprite() throws {
-        let gray = try FullColorPixelDetector.analyze(
+        let gray = FullColorPixelDetector.analyze(
             data: try Self.makePNGData(pattern: .grayscale),
             spriteInfo: nil,
             pageIndex: 3
         )
         #expect(gray?.verdict == .grayscale)
 
-        let watermarkGray = try FullColorPixelDetector.analyze(
+        let watermarkGray = FullColorPixelDetector.analyze(
             data: try Self.makePNGData(pattern: .grayscaleWithCornerWatermark),
             spriteInfo: nil,
             pageIndex: 4
         )
         #expect(watermarkGray?.verdict == .grayscale)
 
-        let sepia = try FullColorPixelDetector.analyze(
+        let sepia = FullColorPixelDetector.analyze(
             data: try Self.makePNGData(pattern: .sepiaMonochrome),
             spriteInfo: nil,
             pageIndex: 5
         )
         #expect(sepia?.verdict == .grayscale)
 
-        let multiColor = try FullColorPixelDetector.analyze(
+        let multiColor = FullColorPixelDetector.analyze(
             data: try Self.makePNGData(pattern: .multiColorArt),
             spriteInfo: nil,
             pageIndex: 6

@@ -145,9 +145,13 @@ public struct FrontPageReducer: Sendable {
                     isVerifiedList: !state.contentFilter.isMinimalDisplayMode
                 )
                 let previousDate = state.contentFilter.lastSearchRequestDate
-                let requestNow = date.now
+                let requestNow: Date?
                 if acceleration.wasAccelerated {
-                    state.contentFilter.lastSearchRequestDate = requestNow
+                    let currentNow = date.now
+                    state.contentFilter.lastSearchRequestDate = currentNow
+                    requestNow = currentNow
+                } else {
+                    requestNow = nil
                 }
                 return .run { send in
                     let canProceed = await ContentFilterListEffectHelper.waitForAcceleratedSearchSpacingIfNeeded(
@@ -210,9 +214,13 @@ public struct FrontPageReducer: Sendable {
                     isVerifiedList: !state.contentFilter.isMinimalDisplayMode
                 )
                 let previousDate = state.contentFilter.lastSearchRequestDate
-                let requestNow = date.now
+                let requestNow: Date?
                 if acceleration.wasAccelerated {
-                    state.contentFilter.lastSearchRequestDate = requestNow
+                    let currentNow = date.now
+                    state.contentFilter.lastSearchRequestDate = currentNow
+                    requestNow = currentNow
+                } else {
+                    requestNow = nil
                 }
                 return .run { send in
                     let canProceed = await ContentFilterListEffectHelper.waitForAcceleratedSearchSpacingIfNeeded(

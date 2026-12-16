@@ -280,6 +280,7 @@ let targets: [PackageDescription.Target] = [
             .module(.appTools),
             .module(.applicationClient),
             .module(.automationIdentifiers),
+            .module(.classificationClient),
             .module(.clipboardClient),
             .module(.cookieClient),
             .module(.crashReporting),
@@ -1280,6 +1281,7 @@ let targets: [PackageDescription.Target] = [
             .targetDependency(.composableArchitecture),
             .module(.cookieClient),
             .module(.downloadClient),
+            .module(.galleryClient),
             .module(.hapticsClient),
             .module(.testingSupport),
             .targetDependency(.sharing)

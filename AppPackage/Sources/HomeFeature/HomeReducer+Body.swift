@@ -131,6 +131,16 @@ extension HomeReducer {
                 state.opensAccountAfterSheetDismissal = false
                 return .send(.delegate(.openAccount))
 
+            case let .sheet(.presented(.root(.gallery(.detail(.delegate(.didUpdateGalleryTags(gid, tags))))))),
+                 let .sheet(.presented(.root(.gallery(.path(.element(
+                     id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags)))
+                 )))))),
+                 let .sheet(.presented(.gallery(.presented(.detail(.delegate(.didUpdateGalleryTags(gid, tags))))))),
+                 let .sheet(.presented(.gallery(.presented(.path(.element(
+                     id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags)))
+                 )))))):
+                return .send(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))
+
             case .sheet:
                 return .none
 
@@ -220,16 +230,6 @@ extension HomeReducer {
                 return .send(.path(.element(id: id, action: .gallery(.detail(.fetchGalleryDetail)))))
 
             case let .path(.element(id: _, action: .gallery(.detail(.delegate(.didUpdateGalleryTags(gid, tags)))))):
-                return .send(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))
-
-            case let .sheet(.presented(.root(.gallery(.detail(.delegate(.didUpdateGalleryTags(gid, tags))))))),
-                 let .sheet(.presented(.root(.gallery(.path(.element(
-                     id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags)))
-                 )))))),
-                 let .sheet(.presented(.gallery(.presented(.detail(.delegate(.didUpdateGalleryTags(gid, tags))))))),
-                 let .sheet(.presented(.gallery(.presented(.path(.element(
-                     id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags)))
-                 )))))):
                 return .send(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))
 
             case let .path(.element(id: _, action: .gallery(galleryAction))):

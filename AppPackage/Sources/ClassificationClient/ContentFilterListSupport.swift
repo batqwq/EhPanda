@@ -76,16 +76,21 @@ public enum ContentFilterListEffectHelper {
         runtime: ContentFilterRuntime<Action, ID>,
         scanMode: ContentFilterScanMode = .automatic
     ) -> Effect<Action> {
+        let shouldScan = context.setting.contentFiltersActive(inFavorites: context.inFavorites)
+            && context.setting.fullColorOnly
+            && !context.rawGalleries.isEmpty
+        guard shouldScan else {
+            if state.scanGeneration > 0 || state.fullColorScanStatus != .idle {
+                state.scanGeneration += 1
+                state.fullColorScanStatus = .idle
+                return .cancel(id: runtime.cancelID)
+            }
+            return .none
+        }
+
         state.scanGeneration += 1
         let generation = state.scanGeneration
         state.fullColorScanStatus = .idle
-
-        guard context.setting.contentFiltersActive(inFavorites: context.inFavorites),
-              context.setting.fullColorOnly,
-              !context.rawGalleries.isEmpty
-        else {
-            return .cancel(id: runtime.cancelID)
-        }
 
         let host = context.setting.galleryHost
         let gids = context.rawGalleries.map(\.gid)
@@ -152,8 +157,10 @@ public enum ContentFilterListEffectHelper {
             )
 
         case .disableFilters:
-            state.scanGeneration += 1
-            state.fullColorScanStatus = .idle
+            if state.scanGeneration > 0 || state.fullColorScanStatus != .idle {
+                state.scanGeneration += 1
+                state.fullColorScanStatus = .idle
+            }
             state.showsUnknownGalleries = false
             callbacks.onDisableFilters()
             return .cancel(id: runtime.cancelID)
@@ -212,10 +219,10 @@ public enum ContentFilterListEffectHelper {
     public static func waitForAcceleratedSearchSpacingIfNeeded(
         wasAccelerated: Bool,
         lastRequestDate: Date?,
-        now: Date,
+        now: Date?,
         clock: any Clock<Duration>
     ) async -> Bool {
-        guard wasAccelerated, let lastRequestDate else { return true }
+        guard wasAccelerated, let lastRequestDate, let now else { return true }
         let elapsed = now.timeIntervalSince(lastRequestDate)
         let remaining = SearchQueryAccelerator.minimumSearchSpacingSeconds - elapsed
         guard remaining > 0 else { return true }

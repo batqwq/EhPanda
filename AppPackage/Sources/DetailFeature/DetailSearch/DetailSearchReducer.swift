@@ -4,6 +4,7 @@ import AppTools
 public import ClassificationClient
 public import ComposableArchitecture
 public import FiltersFeature
+import Foundation
 import GalleryClient
 import HapticsClient
 import NetworkingFeature
@@ -58,7 +59,7 @@ public struct DetailSearchReducer: Sendable {
         }
 
         public var displayedGalleries: [Gallery] {
-            contentFilterEvaluation.visibleGalleries(showingUnknown: contentFilter.showsUnknownGalleries)
+            contentFilterEvaluation.visibleGalleries
         }
 
         /// Whether Save Search is enabled for the keyword this page shows.
@@ -178,7 +179,9 @@ public struct DetailSearchReducer: Sendable {
                 }
                 state.loadingState = .loading
                 state.pageNumber.resetPages()
-                state.contentFilter.autoPagedThisCycle = false
+                if state.contentFilter.autoPagedThisCycle {
+                    state.contentFilter.autoPagedThisCycle = false
+                }
                 let filter = state.searchFilter
                 let host = state.setting.galleryHost
                 let acceleration = SearchQueryAccelerator.accelerate(
@@ -188,14 +191,19 @@ public struct DetailSearchReducer: Sendable {
                     isVerifiedList: !state.contentFilter.isMinimalDisplayMode
                 )
                 let lastRequestDate = state.contentFilter.lastSearchRequestDate
+                let requestNow: Date?
                 if acceleration.wasAccelerated {
-                    state.contentFilter.lastSearchRequestDate = date.now
+                    let currentNow = date.now
+                    state.contentFilter.lastSearchRequestDate = currentNow
+                    requestNow = currentNow
+                } else {
+                    requestNow = nil
                 }
-                return .run { [now = date.now] send in
+                return .run { send in
                     let shouldProceed = await ContentFilterListEffectHelper.waitForAcceleratedSearchSpacingIfNeeded(
                         wasAccelerated: acceleration.wasAccelerated,
                         lastRequestDate: lastRequestDate,
-                        now: now,
+                        now: requestNow,
                         clock: clock
                     )
                     guard shouldProceed else { return }
@@ -250,14 +258,19 @@ public struct DetailSearchReducer: Sendable {
                     isVerifiedList: !state.contentFilter.isMinimalDisplayMode
                 )
                 let lastRequestDate = state.contentFilter.lastSearchRequestDate
+                let requestNow: Date?
                 if acceleration.wasAccelerated {
-                    state.contentFilter.lastSearchRequestDate = date.now
+                    let currentNow = date.now
+                    state.contentFilter.lastSearchRequestDate = currentNow
+                    requestNow = currentNow
+                } else {
+                    requestNow = nil
                 }
-                return .run { [now = date.now] send in
+                return .run { send in
                     let shouldProceed = await ContentFilterListEffectHelper.waitForAcceleratedSearchSpacingIfNeeded(
                         wasAccelerated: acceleration.wasAccelerated,
                         lastRequestDate: lastRequestDate,
-                        now: now,
+                        now: requestNow,
                         clock: clock
                     )
                     guard shouldProceed else { return }

@@ -57,7 +57,7 @@ struct ContentFilterSearchTests {
         }
 
         let clock = TestClock()
-        var currentNow = Date(timeIntervalSince1970: 1_000_000)
+        let currentNow = LockIsolated(Date(timeIntervalSince1970: 1_000_000))
         var state = SearchReducer.State(keyword: "cat")
         state.$setting.withLock({ $0.gayMode = .strict })
 
@@ -67,7 +67,7 @@ struct ContentFilterSearchTests {
             $0.hapticsClient = .noop
             $0.classificationClient = .noop
             $0.continuousClock = clock
-            $0.date = DateGenerator({ currentNow })
+            $0.date = DateGenerator({ currentNow.value })
         }
         store.exhaustivity = .off
 
@@ -80,7 +80,7 @@ struct ContentFilterSearchTests {
         #expect(store.state.contentFilterEvaluation.unknownGalleries.map(\.gid) == ["1"])
 
         // Second search within 3s must wait out the remaining interval before firing network request.
-        currentNow = currentNow.addingTimeInterval(1.0)
+        currentNow.withValue({ $0 = $0.addingTimeInterval(1.0) })
         await store.send(.fetchMoreGalleries)
         await clock.advance(by: .milliseconds(1500))
         #expect(fetchedKeywords.value.count == 1)

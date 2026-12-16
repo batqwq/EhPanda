@@ -1,6 +1,7 @@
 import AppComponents
 import AppModels
 import AppTools
+import ClassificationClient
 public import ComposableArchitecture
 import Resources
 import SFSafeSymbols
