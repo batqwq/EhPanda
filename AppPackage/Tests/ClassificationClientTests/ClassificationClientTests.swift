@@ -3,6 +3,7 @@ import AppModels
 import CoreGraphics
 import Foundation
 import ImageIO
+import ParserFeature
 import Testing
 import UniformTypeIdentifiers
 
@@ -187,11 +188,14 @@ struct ClassificationClientTests {
         )
         #expect(multiColor?.verdict == .color)
 
-        let outOfBoundsSprite = PreviewConfigInfo(
-            plainURL: try #require(URL(string: "https://ehgt.org/sheet.jpg")),
-            size: CGSize(width: 120, height: 160),
-            offset: CGSize(width: 500, height: 0)
+        let sheetURL = try #require(URL(string: "https://ehgt.org/sheet.jpg"))
+        let combinedURL = URLUtil.combinedPreviewURL(
+            plainURL: sheetURL,
+            width: "120",
+            height: "160",
+            offset: "500"
         )
+        let outOfBoundsSprite = try #require(Parser.parsePreviewConfigs(url: combinedURL))
         let oobMetric = FullColorPixelDetector.analyze(
             data: try Self.makePNGData(pattern: .multiColorArt),
             spriteInfo: outOfBoundsSprite,

@@ -123,8 +123,14 @@ extension ClassificationClient {
     )
 
     public static let unimplemented = ClassificationClient(
-        classifyFullColor: IssueReporting.unimplemented("ClassificationClient.classifyFullColor"),
-        cachedRecords: IssueReporting.unimplemented("ClassificationClient.cachedRecords"),
+        classifyFullColor: IssueReporting.unimplemented(
+            "ClassificationClient.classifyFullColor",
+            placeholder: ClassificationBatchResult()
+        ),
+        cachedRecords: IssueReporting.unimplemented(
+            "ClassificationClient.cachedRecords",
+            placeholder: [:]
+        ),
         clearCache: IssueReporting.unimplemented("ClassificationClient.clearCache"),
         setReaderActive: IssueReporting.unimplemented("ClassificationClient.setReaderActive")
     )

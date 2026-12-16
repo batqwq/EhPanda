@@ -2,6 +2,7 @@ public import AppModels
 public import CoreGraphics
 public import Foundation
 import ImageIO
+public import ParserFeature
 import UIKit
 
 public enum FullColorPixelDetector {
@@ -58,7 +59,7 @@ public enum FullColorPixelDetector {
 
     public static func analyze(
         data: Data,
-        spriteInfo: PreviewConfigInfo?,
+        spriteInfo: Parser.PreviewConfigInfo?,
         pageIndex: Int
     ) -> FullColorSampleMetrics? {
         guard let decoded = decodeCGImage(from: data) else {
