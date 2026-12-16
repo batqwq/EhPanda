@@ -207,6 +207,14 @@
     {
       "target": {
         "containerPath": "container:AppPackage",
+        "identifier": "ClassificationClientTests",
+        "name": "ClassificationClientTests"
+      },
+      "parallelizable": true
+    },
+    {
+      "target": {
+        "containerPath": "container:AppPackage",
         "identifier": "LiveCheckTests",
         "name": "LiveCheckTests"
       },

@@ -42,9 +42,10 @@ struct HomeSectionsView: View {
 
     @ViewBuilder
     private var slideshow: some View {
-        if !store.popularGalleries.isEmpty {
+        let galleries = store.displayedPopularGalleries
+        if !galleries.isEmpty {
             CardSlideSection(
-                galleries: store.popularGalleries,
+                galleries: galleries,
                 pageIndex: $store.cardPageIndex,
                 currentID: store.currentCardID,
                 colors: store.cardColors,
@@ -65,9 +66,10 @@ struct HomeSectionsView: View {
 
     @ViewBuilder
     private var frontPage: some View {
-        if store.frontPageGalleries.count > 1 {
+        let galleries = store.displayedFrontPageGalleries
+        if galleries.count > 1 {
             CoverWallSection(
-                galleries: store.frontPageGalleries,
+                galleries: galleries,
                 isLoading: store.frontPageLoadingState == .loading,
                 showsRichInformation: true,
                 maximumCoverHeight: maximumFrontPageCoverHeight,
@@ -88,7 +90,7 @@ struct HomeSectionsView: View {
 
     private var toplists: some View {
         ToplistsSection(
-            galleries: store.toplistsGalleries,
+            galleries: store.displayedToplistsGalleries,
             isLoading: !store.toplistsLoadingState.values.allSatisfy({ $0 != .loading }),
             stacksSixGalleries: store.usesSplitLayout,
             showsRichInformation: true,

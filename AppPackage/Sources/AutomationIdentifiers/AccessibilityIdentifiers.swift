@@ -127,6 +127,16 @@ public enum AccessibilityIdentifiers {
         "gallery-layout-" + scope
     }
 
+    /// The content filter menu of the list `scope`.
+    public static func galleryContentFilter(scope: String) -> String {
+        "gallery-content-filter-" + scope
+    }
+
+    /// The active content filter summary banner.
+    public static let contentFilterBanner = "content_filter_banner"
+    /// The button that expands or collapses the unknown/pending galleries section.
+    public static let contentFilterUnknownToggle = "content_filter_unknown_toggle"
+
     public static let galleryListItemPrefix = "gallery-list-item-"
     /// The row of the gallery `id` in a list.
     public static func galleryListItem(id: String) -> String {
@@ -217,6 +227,14 @@ public enum AccessibilityIdentifiers {
     public static let settingPrivacyPolicy = "setting_privacy_policy"
     /// The Blocked Users row.
     public static let settingBlockedUsers = "setting_blocked_users"
+    /// The Gay Mode picker in General settings.
+    public static let settingGayMode = "setting_gay_mode"
+    /// The Smart Full-Color toggle in General settings.
+    public static let settingFullColorOnly = "setting_full_color_only"
+    /// The Wi-Fi only full-color scan toggle in General settings.
+    public static let settingFullColorWiFiOnly = "setting_full_color_wifi_only"
+    /// The Favorites content filter opt-in toggle in General settings.
+    public static let settingApplyFiltersToFavorites = "setting_apply_filters_to_favorites"
 
     // MARK: Shared surfaces
 

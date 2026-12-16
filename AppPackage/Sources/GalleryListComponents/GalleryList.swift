@@ -32,6 +32,8 @@ public struct GalleryList: View {
     private let translateAction: ((String) -> TagTranslationLookup)?
     private let displayMode: GalleryListDisplayMode
     private let showsGridRating: Bool
+    private let contentFilter: GalleryContentFilterPresentation?
+    private let contentFilterActions: GalleryContentFilterActions?
 
     public init(
         displayMode: GalleryListDisplayMode,
@@ -46,7 +48,9 @@ public struct GalleryList: View {
         translateAction: ((String) -> TagTranslationLookup)? = nil,
         downloadBadges: [String: DownloadBadge] = [:],
         galleryFocus: AccessibilityFocusState<String?>.Binding? = nil,
-        scrollPositionID: Binding<String?>? = nil
+        scrollPositionID: Binding<String?>? = nil,
+        contentFilter: GalleryContentFilterPresentation? = nil,
+        contentFilterActions: GalleryContentFilterActions? = nil
     ) {
         self.galleries = galleries
         self.downloadBadges = downloadBadges
@@ -63,6 +67,8 @@ public struct GalleryList: View {
         self.translateAction = translateAction
         self.galleryFocus = galleryFocus
         externalScrollPositionID = scrollPositionID
+        self.contentFilter = contentFilter
+        self.contentFilterActions = contentFilterActions
     }
 
     public var body: some View {
@@ -84,7 +90,9 @@ public struct GalleryList: View {
                     translateAction: translateAction,
                     downloadBadges: downloadBadges,
                     galleryFocus: focusedGalleryID,
-                    scrollPositionID: scrollPosition
+                    scrollPositionID: scrollPosition,
+                    contentFilter: contentFilter,
+                    contentFilterActions: contentFilterActions
                 )
             case .grid:
                 GridList(
@@ -100,7 +108,9 @@ public struct GalleryList: View {
                     translateAction: translateAction,
                     downloadBadges: downloadBadges,
                     galleryFocus: focusedGalleryID,
-                    scrollPositionID: scrollPosition
+                    scrollPositionID: scrollPosition,
+                    contentFilter: contentFilter,
+                    contentFilterActions: contentFilterActions
                 )
             }
         }
@@ -122,6 +132,16 @@ public struct GalleryList: View {
             if let error = loadingState.failed {
                 errorView(error)
                     .transition(.opacity.animation(.default))
+            } else if galleries.isEmpty,
+                      loadingState == .idle,
+                      let contentFilter,
+                      contentFilter.isActive,
+                      contentFilter.rawCount > 0 {
+                ContentFilterAllFilteredView(
+                    presentation: contentFilter,
+                    actions: contentFilterActions
+                )
+                .transition(.opacity.animation(.default))
             }
         }
         // The notice's measure and the wait for it are layout state of this view, not reducer state, and the
@@ -244,6 +264,8 @@ private struct DetailList: View {
     private let navigateAction: ((Gallery) -> Void)?
     private let readAction: ((Gallery) -> Void)?
     private let translateAction: ((String) -> TagTranslationLookup)?
+    private let contentFilter: GalleryContentFilterPresentation?
+    private let contentFilterActions: GalleryContentFilterActions?
 
     init(
         galleries: [Gallery], pageNumber: PageNumber?,
@@ -255,7 +277,9 @@ private struct DetailList: View {
         translateAction: ((String) -> TagTranslationLookup)? = nil,
         downloadBadges: [String: DownloadBadge] = [:],
         galleryFocus: AccessibilityFocusState<String?>.Binding,
-        scrollPositionID: Binding<String?>
+        scrollPositionID: Binding<String?>,
+        contentFilter: GalleryContentFilterPresentation? = nil,
+        contentFilterActions: GalleryContentFilterActions? = nil
     ) {
         _scrollPositionID = scrollPositionID
         self.galleries = galleries
@@ -269,6 +293,8 @@ private struct DetailList: View {
         self.readAction = readAction
         self.translateAction = translateAction
         self.galleryFocus = galleryFocus
+        self.contentFilter = contentFilter
+        self.contentFilterActions = contentFilterActions
     }
 
     private func shouldShowFooter(gallery: Gallery) -> Bool {
@@ -286,6 +312,13 @@ private struct DetailList: View {
             if let notice {
                 ListNoticeView(notice: notice)
                     .modifier(NoticeBottomReporter(bottom: noticeBottom))
+            }
+            if let contentFilter, contentFilter.isActive {
+                ContentFilterBanner(
+                    presentation: contentFilter,
+                    actions: contentFilterActions,
+                    navigateAction: navigateAction
+                )
             }
 
             ForEach(galleries) { gallery in
@@ -351,6 +384,8 @@ private struct GridList: View {
     private let navigateAction: ((Gallery) -> Void)?
     private let readAction: ((Gallery) -> Void)?
     private let translateAction: ((String) -> TagTranslationLookup)?
+    private let contentFilter: GalleryContentFilterPresentation?
+    private let contentFilterActions: GalleryContentFilterActions?
 
     init(
         showsRating: Bool,
@@ -363,7 +398,9 @@ private struct GridList: View {
         translateAction: ((String) -> TagTranslationLookup)? = nil,
         downloadBadges: [String: DownloadBadge] = [:],
         galleryFocus: AccessibilityFocusState<String?>.Binding,
-        scrollPositionID: Binding<String?>
+        scrollPositionID: Binding<String?>,
+        contentFilter: GalleryContentFilterPresentation? = nil,
+        contentFilterActions: GalleryContentFilterActions? = nil
     ) {
         _scrollPositionID = scrollPositionID
         self.galleries = galleries
@@ -378,6 +415,8 @@ private struct GridList: View {
         self.readAction = readAction
         self.translateAction = translateAction
         self.galleryFocus = galleryFocus
+        self.contentFilter = contentFilter
+        self.contentFilterActions = contentFilterActions
     }
 
     var body: some View {
@@ -389,6 +428,14 @@ private struct GridList: View {
                         .modifier(NoticeBottomReporter(bottom: noticeBottom))
                         // After the reporter, so the bottom it reports stays the label's own.
                         .padding(.top, Self.rowSpacing)
+                }
+                if let contentFilter, contentFilter.isActive {
+                    ContentFilterBanner(
+                        presentation: contentFilter,
+                        actions: contentFilterActions,
+                        navigateAction: navigateAction
+                    )
+                    .padding(.horizontal)
                 }
                 grid
             }

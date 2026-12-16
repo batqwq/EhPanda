@@ -32,7 +32,21 @@ struct FrontPageView: View {
             translateAction: {
                 store.tagTranslator.lookup(word: $0, returnOriginal: !store.setting.translateTags)
             },
-            galleryFocus: $focusedGalleryID
+            galleryFocus: $focusedGalleryID,
+            contentFilter: GalleryContentFilterPresentation(
+                listState: store.contentFilter,
+                rawGalleries: store.titleMatchedGalleries,
+                evaluation: store.contentFilterEvaluation,
+                setting: store.setting,
+                inFavorites: false,
+                canContinuePagination: store.pageNumber.hasNextPage()
+            ),
+            contentFilterActions: GalleryContentFilterActions(
+                toggleUnknown: { store.send(.contentFilter(.toggleUnknown)) },
+                continueSearch: { store.send(.contentFilter(.continueSearch)) },
+                resumeScan: { store.send(.contentFilter(.resumeScan)) },
+                disableFilters: { store.send(.contentFilter(.disableFilters)) }
+            )
         )
         .galleryReading(store.scope(\.reading, action: \.reading))
         .sheet(
@@ -57,12 +71,19 @@ struct FrontPageView: View {
             guard oldEmpty, !newEmpty, let firstGallery = store.filteredGalleries.first else { return }
             focusedGalleryID = firstGallery.id
         }
+        .onChange(of: store.setting.contentFilterSignature) { _, _ in
+            store.send(.contentFilter(.settingsChanged))
+        }
+        .onChange(of: store.setting.galleryHost) { _, _ in
+            store.send(.contentFilter(.hostChanged))
+        }
         .toolbar(content: toolbar)
         .navigationTitle(.frontPage)
     }
 
     private func toolbar() -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            GalleryContentFilterMenu(scope: .frontPage)
             GalleryLayoutPicker(scope: .frontPage)
             DateSeekButton(navigation: store.dateSeekNavigation) { navigation in
                 store.send(.dateSeekButtonTapped(navigation))

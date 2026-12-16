@@ -3,6 +3,7 @@ public import AppComponents
 import AppLaunchAutomationClient
 public import AppModels
 public import AppTools
+import ClassificationClient
 import ClipboardClient
 public import ComposableArchitecture
 import CookieClient
@@ -335,6 +336,7 @@ public struct ReadingReducer: Sendable {
 
     @Dependency(\.analyticsClient) var analyticsClient
     @Dependency(\.appLaunchAutomationClient) var appLaunchAutomationClient
+    @Dependency(\.classificationClient) var classificationClient
     @Dependency(\.clipboardClient) var clipboardClient
     @Dependency(\.downloadClient) var downloadClient
     @Dependency(\.hapticsClient) var hapticsClient

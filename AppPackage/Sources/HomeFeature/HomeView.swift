@@ -48,6 +48,12 @@ public struct HomeView: View {
         // Navigation ownership follows the physical fold, independently of text direction.
         .environment(\.layoutDirection, .leftToRight)
         .onVisibleViewportChange { store.send(.viewportChanged($0)) }
+        .onChange(of: store.setting.contentFilterSignature) { _, _ in
+            store.send(.contentFilter(.settingsChanged))
+        }
+        .onChange(of: store.setting.galleryHost) { _, _ in
+            store.send(.contentFilter(.hostChanged))
+        }
         .background {
             WindowDeviceObservation { store.send(.deviceChanged($0)) }
         }

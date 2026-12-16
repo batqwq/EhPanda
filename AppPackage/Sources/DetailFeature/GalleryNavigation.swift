@@ -38,6 +38,8 @@ public enum GalleryNavigation {
                 return .detailSearch(.init(keyword: keyword))
             case let .pushGalleryInfo(gallery, galleryDetail):
                 return .galleryInfo(.init(gallery: gallery, galleryDetail: galleryDetail))
+            case .didUpdateGalleryTags:
+                return nil
             }
 
         case let .comments(.delegate(delegate)):

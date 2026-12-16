@@ -2,6 +2,7 @@ import AnalyticsClient
 public import AppComponents
 public import AppModels
 import AppTools
+public import ClassificationClient
 public import ComposableArchitecture
 public import DetailFeature
 import GalleryClient
@@ -20,13 +21,13 @@ public struct ToplistsReducer: Sendable {
     }
 
     private enum CancelID {
-        case fetchGalleries, fetchMoreGalleries
+        case fetchGalleries, fetchMoreGalleries, fullColorScan
     }
 
     @ObservableState
     public struct State: Equatable {
         @SharedReader(.tagTranslator) public var tagTranslator: TagTranslator
-        @SharedReader(.setting) public var setting: Setting
+        @Shared(.setting) public var setting: Setting
         public var reading = GalleryReadingReducer.State()
         public var keyword = ""
         public var jumpPageIndex = ""
@@ -34,15 +35,31 @@ public struct ToplistsReducer: Sendable {
 
         public var type: ToplistsType = .yesterday
 
+        var titleMatchedGalleries: [Gallery] {
+            let current = galleries ?? []
+            guard !keyword.isEmpty else { return current }
+            return current.filter({ $0.titleMatches(keyword) })
+        }
+
+        var contentFilterEvaluation: ContentFilterEvaluationResult {
+            contentFilter.evaluate(
+                galleries: galleries ?? [],
+                keyword: keyword,
+                setting: setting,
+                inFavorites: false
+            )
+        }
+
         var filteredGalleries: [Gallery]? {
-            guard !keyword.isEmpty else { return galleries }
-            return galleries?.filter({ $0.titleMatches(keyword) })
+            guard galleries != nil else { return nil }
+            return contentFilterEvaluation.visibleGalleries
         }
 
         public var rawGalleries = [ToplistsType: [Gallery]]()
         public var rawPageNumber = [ToplistsType: PageNumber]()
         public var rawLoadingState = [ToplistsType: LoadingState]()
         public var rawFooterLoadingState = [ToplistsType: LoadingState]()
+        public var contentFilter = ContentFilterListState()
 
         var galleries: [Gallery]? {
             rawGalleries[type]
@@ -66,6 +83,7 @@ public struct ToplistsReducer: Sendable {
         case delegate(Delegate)
         case reading(GalleryReadingReducer.Action)
         case setToplistsType(ToplistsType)
+        case contentFilter(ContentFilterAction)
 
         case alert(PresentationAction<Alert>)
         case presentJumpPageAlert
@@ -80,6 +98,8 @@ public struct ToplistsReducer: Sendable {
         )
     }
 
+    @Dependency(\.classificationClient) private var classificationClient
+    @Dependency(\.continuousClock) private var clock
     @Dependency(\.galleryClient) private var galleryClient
     @Dependency(\.hapticsClient) private var hapticsClient
 
@@ -112,8 +132,12 @@ public struct ToplistsReducer: Sendable {
                 guard type != state.type else { return .none }
                 state.type = type
                 state.reading.cancelOpening()
-                guard state.galleries?.isEmpty != false else { return .none }
-                return .send(.fetchGalleries())
+                if state.contentFilter.autoPagedThisCycle {
+                    state.contentFilter.autoPagedThisCycle = false
+                }
+                let scanEffect = refreshClassificationEffect(state: &state)
+                guard state.galleries?.isEmpty != false else { return scanEffect }
+                return .merge(scanEffect, .send(.fetchGalleries()))
 
             case .alert(.presented(.performJumpPage)):
                 guard let index = Int(state.jumpPageIndex),
@@ -158,6 +182,9 @@ public struct ToplistsReducer: Sendable {
                 } else {
                     state.rawPageNumber[state.type]?.resetPages()
                 }
+                if state.contentFilter.autoPagedThisCycle {
+                    state.contentFilter.autoPagedThisCycle = false
+                }
                 let host = state.setting.galleryHost
                 return .run { [type = state.type] send in
                     let result = await Result.Swift::init { () async throws(AppError) in
@@ -174,9 +201,18 @@ public struct ToplistsReducer: Sendable {
                     // The page's index is kept even when the page is empty, since the next page is fetched from it.
                     state.rawPageNumber[type] = pageNumber
                     state.rawGalleries[type] = galleries
-                    guard galleries.isEmpty else { return .none }
-                    state.rawLoadingState[type] = .failed(.notFound)
-                    return pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                    if type == state.type, state.contentFilter.autoPagedThisCycle {
+                        state.contentFilter.autoPagedThisCycle = false
+                    }
+                    guard !galleries.isEmpty else {
+                        state.rawLoadingState[type] = .failed(.notFound)
+                        return pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                    }
+                    guard type == state.type, state.setting.hasActiveContentFilters else { return .none }
+                    return .merge(
+                        refreshClassificationEffect(state: &state),
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    )
                 case .failure(let error):
                     state.rawLoadingState[type] = .failed(error)
                 }
@@ -204,22 +240,88 @@ public struct ToplistsReducer: Sendable {
                 case .success(let (pageNumber, galleries)):
                     let previous = state.rawPageNumber[type] ?? .init()
                     state.rawPageNumber[type] = pageNumber
+                    let cursorAdvanced = pageNumber.advances(from: previous)
                     if state.rawGalleries[type, default: []].appendNew(galleries) > 0 {
                         state.rawLoadingState[type] = .idle
+                        guard type == state.type, state.setting.hasActiveContentFilters else { return .none }
+                        return .merge(
+                            refreshClassificationEffect(state: &state),
+                            autoPaginateIfNeeded(state: &state, cursorAdvanced: cursorAdvanced)
+                        )
+                    }
+                    if type == state.type, state.setting.hasActiveContentFilters,
+                       state.contentFilter.autoPagedThisCycle {
                         return .none
                     }
                     // A ranking shifts while it is read, so a page can hold only galleries already listed. Nothing new
                     // leaves the last gallery where it was, so no scroll will ask again: go on from here.
-                    return pageNumber.advances(from: previous) ? .send(.fetchMoreGalleries) : .none
+                    guard cursorAdvanced else { return .none }
+                    if type == state.type, state.setting.hasActiveContentFilters {
+                        state.contentFilter.autoPagedThisCycle = true
+                    }
+                    return .send(.fetchMoreGalleries)
 
                 case .failure(let error):
                     state.rawFooterLoadingState[type] = .failed(error)
                 }
                 return .none
+
+            case .contentFilter(let action):
+                return ContentFilterListEffectHelper.reduce(
+                    action,
+                    rawGalleries: state.galleries ?? [],
+                    state: &state.contentFilter,
+                    setting: state.setting,
+                    inFavorites: false,
+                    cancelID: CancelID.fullColorScan,
+                    classificationClient: classificationClient,
+                    clock: clock,
+                    onDisableFilters: {
+                        state.$setting.withLock {
+                            $0.gayMode = .off
+                            $0.fullColorOnly = false
+                        }
+                    },
+                    onContinueSearch: {
+                        (state.pageNumber ?? .init()).hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                    },
+                    onAutoPaginateIfNeeded: {
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    },
+                    embed: Action.contentFilter
+                )
             }
         }
         .ifLet(\.$alert, action: \.alert)
         .signalsErrors(of: \.rawLoadingState, on: .toplists)
         .signalsErrors(of: \.rawFooterLoadingState, on: .toplists)
+    }
+
+    private func refreshClassificationEffect(state: inout State) -> Effect<Action> {
+        ContentFilterListEffectHelper.refreshClassification(
+            rawGalleries: state.galleries ?? [],
+            state: &state.contentFilter,
+            setting: state.setting,
+            inFavorites: false,
+            cancelID: CancelID.fullColorScan,
+            classificationClient: classificationClient,
+            clock: clock,
+            embed: Action.contentFilter
+        )
+    }
+
+    private func autoPaginateIfNeeded(state: inout State, cursorAdvanced: Bool) -> Effect<Action> {
+        guard state.setting.hasActiveContentFilters,
+              cursorAdvanced,
+              !state.contentFilter.autoPagedThisCycle,
+              (state.pageNumber ?? .init()).hasNextPage(),
+              !(state.galleries ?? []).isEmpty
+        else { return .none }
+        let evaluation = state.contentFilterEvaluation
+        guard evaluation.visibleGalleries.isEmpty,
+              evaluation.pendingFullColorCount == 0
+        else { return .none }
+        state.contentFilter.autoPagedThisCycle = true
+        return .send(.fetchMoreGalleries)
     }
 }

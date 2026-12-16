@@ -1,6 +1,7 @@
 import AnalyticsClient
 public import AppModels
 import AppTools
+public import ClassificationClient
 public import ComposableArchitecture
 public import DateSeekFeature
 public import DetailFeature
@@ -24,27 +25,41 @@ public struct FrontPageReducer: Sendable {
     }
 
     private enum CancelID {
-        case fetchGalleries, fetchMoreGalleries, fetchDateSeekGalleries
+        case fetchGalleries, fetchMoreGalleries, fetchDateSeekGalleries, fullColorScan
     }
 
     @ObservableState
     public struct State: Equatable {
         @SharedReader(.globalFilter) public var globalFilter: Filter
         @SharedReader(.tagTranslator) public var tagTranslator: TagTranslator
-        @SharedReader(.setting) public var setting: Setting
+        @Shared(.setting) public var setting: Setting
         public var reading = GalleryReadingReducer.State()
         @Presents public var destination: Destination.State?
         public var keyword = ""
 
-        var filteredGalleries: [Gallery] {
+        var titleMatchedGalleries: [Gallery] {
             guard !keyword.isEmpty else { return galleries }
             return galleries.filter({ $0.titleMatches(keyword) })
+        }
+
+        var contentFilterEvaluation: ContentFilterEvaluationResult {
+            contentFilter.evaluate(
+                galleries: galleries,
+                keyword: keyword,
+                setting: setting,
+                inFavorites: false
+            )
+        }
+
+        var filteredGalleries: [Gallery] {
+            contentFilterEvaluation.visibleGalleries
         }
         public var galleries = [Gallery]()
         public var pageNumber = PageNumber()
         public var dateSeekNavigation: DateSeekNavigation?
         public var loadingState: LoadingState = .idle
         public var footerLoadingState: LoadingState = .idle
+        public var contentFilter = ContentFilterListState()
 
         public init() {}
 
@@ -58,6 +73,7 @@ public struct FrontPageReducer: Sendable {
         case filtersButtonTapped
         case dateSeekButtonTapped(DateSeekNavigation)
         case destination(PresentationAction<Destination.Action>)
+        case contentFilter(ContentFilterAction)
 
         case fetchGalleries
         case fetchGalleriesDone(Result<GalleriesResult, AppError>)
@@ -67,6 +83,9 @@ public struct FrontPageReducer: Sendable {
     }
 
     @Dependency(\.analyticsClient) private var analyticsClient
+    @Dependency(\.classificationClient) private var classificationClient
+    @Dependency(\.continuousClock) private var clock
+    @Dependency(\.date) private var date
     @Dependency(\.galleryClient) private var galleryClient
     @Dependency(\.hapticsClient) private var hapticsClient
 
@@ -114,11 +133,37 @@ public struct FrontPageReducer: Sendable {
                 guard state.loadingState != .loading else { return .none }
                 state.loadingState = .loading
                 state.pageNumber.resetPages()
+                if state.contentFilter.autoPagedThisCycle {
+                    state.contentFilter.autoPagedThisCycle = false
+                }
                 let filter = state.globalFilter
                 let host = state.setting.galleryHost
+                let acceleration = SearchQueryAccelerator.accelerate(
+                    keyword: "",
+                    gayMode: state.setting.gayMode,
+                    surface: .frontPage,
+                    isVerifiedList: !state.contentFilter.isMinimalDisplayMode
+                )
+                let previousDate = state.contentFilter.lastSearchRequestDate
+                let requestNow = date.now
+                if acceleration.wasAccelerated {
+                    state.contentFilter.lastSearchRequestDate = requestNow
+                }
                 return .run { send in
+                    let canProceed = await ContentFilterListEffectHelper.waitForAcceleratedSearchSpacingIfNeeded(
+                        wasAccelerated: acceleration.wasAccelerated,
+                        lastRequestDate: previousDate,
+                        now: requestNow,
+                        clock: clock
+                    )
+                    guard canProceed else { return }
                     let result = await Result.Swift::init { () async throws(AppError) in
-                        try await galleryClient.fetchFrontPageGalleries(host, filter)
+                        if acceleration.wasAccelerated {
+                            return try await galleryClient.fetchSearchGalleries(
+                                host, acceleration.effectiveKeyword, filter
+                            )
+                        }
+                        return try await galleryClient.fetchFrontPageGalleries(host, filter)
                     }
                     await send(.fetchGalleriesDone(result))
                 }
@@ -132,9 +177,20 @@ public struct FrontPageReducer: Sendable {
                     state.pageNumber = response.pageNumber
                     state.dateSeekNavigation = response.dateSeekNavigation
                     state.galleries = response.galleries
-                    guard response.galleries.isEmpty else { return .none }
-                    state.loadingState = .failed(.notFound)
-                    return response.pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                    if state.contentFilter.isMinimalDisplayMode != response.isMinimalDisplayMode {
+                        state.contentFilter.isMinimalDisplayMode = response.isMinimalDisplayMode
+                    }
+                    if state.contentFilter.autoPagedThisCycle {
+                        state.contentFilter.autoPagedThisCycle = false
+                    }
+                    guard !response.galleries.isEmpty else {
+                        state.loadingState = .failed(.notFound)
+                        return response.pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                    }
+                    guard state.setting.hasActiveContentFilters else { return .none }
+                    let scanEffect = refreshClassificationEffect(state: &state)
+                    let autoPageEffect = autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    return .merge(scanEffect, autoPageEffect)
                 case .failure(let error):
                     state.loadingState = .failed(error)
                 }
@@ -147,9 +203,32 @@ public struct FrontPageReducer: Sendable {
                 state.footerLoadingState = .loading
                 let filter = state.globalFilter
                 let host = state.setting.galleryHost
+                let acceleration = SearchQueryAccelerator.accelerate(
+                    keyword: "",
+                    gayMode: state.setting.gayMode,
+                    surface: .frontPage,
+                    isVerifiedList: !state.contentFilter.isMinimalDisplayMode
+                )
+                let previousDate = state.contentFilter.lastSearchRequestDate
+                let requestNow = date.now
+                if acceleration.wasAccelerated {
+                    state.contentFilter.lastSearchRequestDate = requestNow
+                }
                 return .run { send in
+                    let canProceed = await ContentFilterListEffectHelper.waitForAcceleratedSearchSpacingIfNeeded(
+                        wasAccelerated: acceleration.wasAccelerated,
+                        lastRequestDate: previousDate,
+                        now: requestNow,
+                        clock: clock
+                    )
+                    guard canProceed else { return }
                     let result = await Result.Swift::init { () async throws(AppError) in
-                        try await galleryClient.fetchMoreFrontPageGalleries(host, filter, cursor)
+                        if acceleration.wasAccelerated {
+                            return try await galleryClient.fetchMoreSearchGalleries(
+                                host, acceleration.effectiveKeyword, filter, cursor
+                            )
+                        }
+                        return try await galleryClient.fetchMoreFrontPageGalleries(host, filter, cursor)
                     }
                     await send(.fetchMoreGalleriesDone(result))
                 }
@@ -162,12 +241,27 @@ public struct FrontPageReducer: Sendable {
                     let previous = state.pageNumber
                     state.pageNumber = response.pageNumber
                     state.dateSeekNavigation = response.dateSeekNavigation
+                    if state.contentFilter.isMinimalDisplayMode != response.isMinimalDisplayMode {
+                        state.contentFilter.isMinimalDisplayMode = response.isMinimalDisplayMode
+                    }
+                    let cursorAdvanced = response.pageNumber.advances(from: previous)
                     if state.galleries.appendNew(response.galleries) > 0 {
                         state.loadingState = .idle
+                        guard state.setting.hasActiveContentFilters else { return .none }
+                        return .merge(
+                            refreshClassificationEffect(state: &state),
+                            autoPaginateIfNeeded(state: &state, cursorAdvanced: cursorAdvanced)
+                        )
+                    }
+                    if state.setting.hasActiveContentFilters, state.contentFilter.autoPagedThisCycle {
                         return .none
                     }
                     // Nothing new leaves the last gallery where it was, so no scroll will ask again: go on from here.
-                    return response.pageNumber.advances(from: previous) ? .send(.fetchMoreGalleries) : .none
+                    guard cursorAdvanced else { return .none }
+                    if state.setting.hasActiveContentFilters {
+                        state.contentFilter.autoPagedThisCycle = true
+                    }
+                    return .send(.fetchMoreGalleries)
 
                 case .failure(let error):
                     state.footerLoadingState = .failed(error)
@@ -179,6 +273,9 @@ public struct FrontPageReducer: Sendable {
                 state.loadingState = .loading
                 state.footerLoadingState = .idle
                 state.pageNumber.resetPages()
+                if state.contentFilter.autoPagedThisCycle {
+                    state.contentFilter.autoPagedThisCycle = false
+                }
                 let host = state.setting.galleryHost
                 return .run { send in
                     let result = await Result.Swift::init { () async throws(AppError) in
@@ -193,6 +290,9 @@ public struct FrontPageReducer: Sendable {
                 switch result {
                 case .success(let response):
                     let galleries = response.galleries
+                    if state.contentFilter.isMinimalDisplayMode != response.isMinimalDisplayMode {
+                        state.contentFilter.isMinimalDisplayMode = response.isMinimalDisplayMode
+                    }
                     guard !galleries.isEmpty else {
                         state.loadingState = .failed(.notFound)
                         return .none
@@ -200,11 +300,40 @@ public struct FrontPageReducer: Sendable {
                     state.pageNumber = response.pageNumber
                     state.dateSeekNavigation = response.dateSeekNavigation
                     state.galleries = galleries
-                    return .none
+                    guard state.setting.hasActiveContentFilters else { return .none }
+                    return .merge(
+                        refreshClassificationEffect(state: &state),
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    )
                 case .failure(let error):
                     state.loadingState = .failed(error)
                 }
                 return .none
+
+            case .contentFilter(let action):
+                return ContentFilterListEffectHelper.reduce(
+                    action,
+                    rawGalleries: state.galleries,
+                    state: &state.contentFilter,
+                    setting: state.setting,
+                    inFavorites: false,
+                    cancelID: CancelID.fullColorScan,
+                    classificationClient: classificationClient,
+                    clock: clock,
+                    onDisableFilters: {
+                        state.$setting.withLock {
+                            $0.gayMode = .off
+                            $0.fullColorOnly = false
+                        }
+                    },
+                    onContinueSearch: {
+                        state.pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                    },
+                    onAutoPaginateIfNeeded: {
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    },
+                    embed: Action.contentFilter
+                )
 
             case .destination:
                 return .none
@@ -223,6 +352,34 @@ public struct FrontPageReducer: Sendable {
         .ifLet(\.$destination, action: \.destination)
         .signalsErrors(of: \.loadingState.failed, on: .frontPage)
         .signalsErrors(of: \.footerLoadingState.failed, on: .frontPage)
+    }
+
+    private func refreshClassificationEffect(state: inout State) -> Effect<Action> {
+        ContentFilterListEffectHelper.refreshClassification(
+            rawGalleries: state.galleries,
+            state: &state.contentFilter,
+            setting: state.setting,
+            inFavorites: false,
+            cancelID: CancelID.fullColorScan,
+            classificationClient: classificationClient,
+            clock: clock,
+            embed: Action.contentFilter
+        )
+    }
+
+    private func autoPaginateIfNeeded(state: inout State, cursorAdvanced: Bool) -> Effect<Action> {
+        guard state.setting.hasActiveContentFilters,
+              cursorAdvanced,
+              !state.contentFilter.autoPagedThisCycle,
+              state.pageNumber.hasNextPage(),
+              !state.galleries.isEmpty
+        else { return .none }
+        let evaluation = state.contentFilterEvaluation
+        guard evaluation.visibleGalleries.isEmpty,
+              evaluation.pendingFullColorCount == 0
+        else { return .none }
+        state.contentFilter.autoPagedThisCycle = true
+        return .send(.fetchMoreGalleries)
     }
 }
 

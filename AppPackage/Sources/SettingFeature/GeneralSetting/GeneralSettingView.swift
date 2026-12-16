@@ -163,8 +163,10 @@ struct GeneralSettingView: View {
                 )
                 .cellRowHover()
             }
+            contentFilterSection
             analyticsSection
         }
+        .animation(rowAnimation, value: setting.fullColorOnly)
         .animation(rowAnimation, value: tagTranslatorHasCustomTranslations)
         .animation(rowAnimation, value: setting.enableTagsExtension)
         .animation(rowAnimation, value: tagTranslatorEmpty)
@@ -174,6 +176,40 @@ struct GeneralSettingView: View {
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle(.general)
+    }
+
+    private var contentFilterSection: some View {
+        Section {
+            Picker(.RLocalizable.contentFilterGayMode, selection: Binding($setting).gayMode) {
+                ForEach(GayMode.allCases) { mode in
+                    Text(mode.value).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier(AccessibilityIdentifiers.settingGayMode)
+            .cellRowHover()
+
+            AppToggle(.RLocalizable.contentFilterFullColorOnly, isOn: Binding($setting).fullColorOnly)
+                .accessibilityIdentifier(AccessibilityIdentifiers.settingFullColorOnly)
+
+            if setting.fullColorOnly {
+                AppToggle(
+                    .RLocalizable.contentFilterWifiOnlyScan,
+                    isOn: Binding($setting).fullColorAutoScanOnWiFiOnly
+                )
+                .accessibilityIdentifier(AccessibilityIdentifiers.settingFullColorWiFiOnly)
+            }
+
+            AppToggle(
+                .RLocalizable.contentFilterApplyToFavorites,
+                isOn: Binding($setting).applyContentFiltersToFavorites
+            )
+            .accessibilityIdentifier(AccessibilityIdentifiers.settingApplyFiltersToFavorites)
+        } header: {
+            Text(.RLocalizable.contentFilter)
+        } footer: {
+            Text(.RLocalizable.contentFilterFooter)
+        }
     }
 
     /// The analytics level, the privacy page and, as the footer, what the selected level shares (UI-SPEC C-9, D-07).

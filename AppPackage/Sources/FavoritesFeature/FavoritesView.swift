@@ -74,6 +74,12 @@ public struct FavoritesView: View {
             .onSubmit(of: .search) {
                 store.send(.fetchGalleries())
             }
+            .onChange(of: store.setting.contentFilterSignature) { _, _ in
+                store.send(.contentFilter(.settingsChanged))
+            }
+            .onChange(of: store.setting.galleryHost) { _, _ in
+                store.send(.contentFilter(.hostChanged))
+            }
             .toolbar(content: toolbar)
             .modifier(LibraryNavigationTitle(title: navigationTitle, menu: libraryTitleMenu))
         }
@@ -84,7 +90,7 @@ public struct FavoritesView: View {
             GalleryList(
                 displayMode: store.setting.galleryListPresentation[.favorites],
                 showsGridRating: false,
-                galleries: store.galleries ?? [],
+                galleries: store.displayedGalleries ?? [],
                 pageNumber: store.pageNumber,
                 loadingState: store.reading.isOpening ? .loading : store.loadingState ?? .idle,
                 footerLoadingState: store.footerLoadingState ?? .idle,
@@ -96,7 +102,21 @@ public struct FavoritesView: View {
                     store.tagTranslator.lookup(word: $0, returnOriginal: !store.setting.translateTags)
                 },
                 downloadBadges: store.downloadBadges,
-                scrollPositionID: $store.visibleGalleryID
+                scrollPositionID: $store.visibleGalleryID,
+                contentFilter: GalleryContentFilterPresentation(
+                    listState: store.contentFilter,
+                    rawGalleries: store.galleries ?? [],
+                    evaluation: store.contentFilterEvaluation,
+                    setting: store.setting,
+                    inFavorites: true,
+                    canContinuePagination: store.pageNumber?.hasNextPage() == true
+                ),
+                contentFilterActions: GalleryContentFilterActions(
+                    toggleUnknown: { store.send(.contentFilter(.toggleUnknown)) },
+                    continueSearch: { store.send(.contentFilter(.continueSearch)) },
+                    resumeScan: { store.send(.contentFilter(.resumeScan)) },
+                    disableFilters: { store.send(.contentFilter(.disableFilters)) }
+                )
             )
             .accessibilityIdentifier(AccessibilityIdentifiers.favoritesGalleryList)
             .overlay {
@@ -125,6 +145,9 @@ public struct FavoritesView: View {
     }
 
     @ContentBuilder private func toolbar() -> some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            GalleryContentFilterMenu(scope: .favorites)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             GalleryLayoutPicker(scope: .favorites)
         }

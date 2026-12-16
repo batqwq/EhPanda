@@ -1,6 +1,7 @@
 import AnalyticsClient
 public import AppModels
 import AppTools
+public import ClassificationClient
 public import ComposableArchitecture
 import CookieClient
 public import DateSeekFeature
@@ -28,14 +29,14 @@ public struct WatchedReducer: Sendable {
 
     private enum CancelID {
         case observeLogin
-        case fetchGalleries, fetchMoreGalleries, observeDownloads, fetchDateSeekGalleries
+        case fetchGalleries, fetchMoreGalleries, observeDownloads, fetchDateSeekGalleries, fullColorScan
     }
 
     @ObservableState
     public struct State: Equatable {
         @SharedReader(.watchedFilter) public var watchedFilter: Filter
         @SharedReader(.tagTranslator) public var tagTranslator: TagTranslator
-        @SharedReader(.setting) public var setting: Setting
+        @Shared(.setting) public var setting: Setting
         public var reading = GalleryReadingReducer.State()
         @Presents public var destination: Destination.State?
         public var keyword = ""
@@ -46,6 +47,19 @@ public struct WatchedReducer: Sendable {
         public var loadingState: LoadingState = .idle
         public var footerLoadingState: LoadingState = .idle
         public var downloadBadges = [String: DownloadBadge]()
+        public var contentFilter = ContentFilterListState()
+
+        var contentFilterEvaluation: ContentFilterEvaluationResult {
+            contentFilter.evaluate(
+                galleries: galleries,
+                setting: setting,
+                inFavorites: false
+            )
+        }
+
+        var displayedGalleries: [Gallery] {
+            contentFilterEvaluation.visibleGalleries
+        }
 
         public init() {}
 
@@ -61,6 +75,7 @@ public struct WatchedReducer: Sendable {
         case quickSearchButtonTapped
         case dateSeekButtonTapped(DateSeekNavigation)
         case destination(PresentationAction<Destination.Action>)
+        case contentFilter(ContentFilterAction)
         case onNotLoginViewButtonTapped
 
         case fetchGalleries(String? = nil)
@@ -73,6 +88,8 @@ public struct WatchedReducer: Sendable {
     }
 
     @Dependency(\.analyticsClient) private var analyticsClient
+    @Dependency(\.classificationClient) private var classificationClient
+    @Dependency(\.continuousClock) private var clock
     @Dependency(\.cookieClient) private var cookieClient
     @Dependency(\.downloadClient) private var downloadClient
     @Dependency(\.galleryClient) private var galleryClient
@@ -155,6 +172,9 @@ public struct WatchedReducer: Sendable {
                 }
                 state.loadingState = .loading
                 state.pageNumber.resetPages()
+                if state.contentFilter.autoPagedThisCycle {
+                    state.contentFilter.autoPagedThisCycle = false
+                }
                 let filter = state.watchedFilter
                 let host = state.setting.galleryHost
                 return .run { [keyword = state.keyword] send in
@@ -173,9 +193,21 @@ public struct WatchedReducer: Sendable {
                     state.pageNumber = response.pageNumber
                     state.dateSeekNavigation = response.dateSeekNavigation
                     state.galleries = response.galleries
-                    guard response.galleries.isEmpty else { return .none }
-                    state.loadingState = .failed(.notFound)
-                    return response.pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                    if state.contentFilter.isMinimalDisplayMode != response.isMinimalDisplayMode {
+                        state.contentFilter.isMinimalDisplayMode = response.isMinimalDisplayMode
+                    }
+                    if state.contentFilter.autoPagedThisCycle {
+                        state.contentFilter.autoPagedThisCycle = false
+                    }
+                    guard !response.galleries.isEmpty else {
+                        state.loadingState = .failed(.notFound)
+                        return response.pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                    }
+                    guard state.setting.hasActiveContentFilters else { return .none }
+                    return .merge(
+                        refreshClassificationEffect(state: &state),
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    )
                 case .failure(let error):
                     state.loadingState = .failed(error)
                 }
@@ -203,12 +235,27 @@ public struct WatchedReducer: Sendable {
                     let previous = state.pageNumber
                     state.pageNumber = response.pageNumber
                     state.dateSeekNavigation = response.dateSeekNavigation
+                    if state.contentFilter.isMinimalDisplayMode != response.isMinimalDisplayMode {
+                        state.contentFilter.isMinimalDisplayMode = response.isMinimalDisplayMode
+                    }
+                    let cursorAdvanced = response.pageNumber.advances(from: previous)
                     if state.galleries.appendNew(response.galleries) > 0 {
                         state.loadingState = .idle
+                        guard state.setting.hasActiveContentFilters else { return .none }
+                        return .merge(
+                            refreshClassificationEffect(state: &state),
+                            autoPaginateIfNeeded(state: &state, cursorAdvanced: cursorAdvanced)
+                        )
+                    }
+                    if state.setting.hasActiveContentFilters, state.contentFilter.autoPagedThisCycle {
                         return .none
                     }
                     // Nothing new leaves the last gallery where it was, so no scroll will ask again: go on from here.
-                    return response.pageNumber.advances(from: previous) ? .send(.fetchMoreGalleries) : .none
+                    guard cursorAdvanced else { return .none }
+                    if state.setting.hasActiveContentFilters {
+                        state.contentFilter.autoPagedThisCycle = true
+                    }
+                    return .send(.fetchMoreGalleries)
 
                 case .failure(let error):
                     state.footerLoadingState = .failed(error)
@@ -248,6 +295,9 @@ public struct WatchedReducer: Sendable {
                 switch result {
                 case .success(let response):
                     let galleries = response.galleries
+                    if state.contentFilter.isMinimalDisplayMode != response.isMinimalDisplayMode {
+                        state.contentFilter.isMinimalDisplayMode = response.isMinimalDisplayMode
+                    }
                     guard !galleries.isEmpty else {
                         state.loadingState = .failed(.notFound)
                         return .none
@@ -255,11 +305,40 @@ public struct WatchedReducer: Sendable {
                     state.pageNumber = response.pageNumber
                     state.dateSeekNavigation = response.dateSeekNavigation
                     state.galleries = galleries
-                    return .none
+                    guard state.setting.hasActiveContentFilters else { return .none }
+                    return .merge(
+                        refreshClassificationEffect(state: &state),
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    )
                 case .failure(let error):
                     state.loadingState = .failed(error)
                 }
                 return .none
+
+            case .contentFilter(let action):
+                return ContentFilterListEffectHelper.reduce(
+                    action,
+                    rawGalleries: state.galleries,
+                    state: &state.contentFilter,
+                    setting: state.setting,
+                    inFavorites: false,
+                    cancelID: CancelID.fullColorScan,
+                    classificationClient: classificationClient,
+                    clock: clock,
+                    onDisableFilters: {
+                        state.$setting.withLock {
+                            $0.gayMode = .off
+                            $0.fullColorOnly = false
+                        }
+                    },
+                    onContinueSearch: {
+                        state.pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                    },
+                    onAutoPaginateIfNeeded: {
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    },
+                    embed: Action.contentFilter
+                )
 
             case .destination:
                 return .none
@@ -283,6 +362,34 @@ public struct WatchedReducer: Sendable {
         .ifLet(\.$destination, action: \.destination)
         .signalsErrors(of: \.loadingState.failed, on: .watched)
         .signalsErrors(of: \.footerLoadingState.failed, on: .watched)
+    }
+
+    private func refreshClassificationEffect(state: inout State) -> Effect<Action> {
+        ContentFilterListEffectHelper.refreshClassification(
+            rawGalleries: state.galleries,
+            state: &state.contentFilter,
+            setting: state.setting,
+            inFavorites: false,
+            cancelID: CancelID.fullColorScan,
+            classificationClient: classificationClient,
+            clock: clock,
+            embed: Action.contentFilter
+        )
+    }
+
+    private func autoPaginateIfNeeded(state: inout State, cursorAdvanced: Bool) -> Effect<Action> {
+        guard state.setting.hasActiveContentFilters,
+              cursorAdvanced,
+              !state.contentFilter.autoPagedThisCycle,
+              state.pageNumber.hasNextPage(),
+              !state.galleries.isEmpty
+        else { return .none }
+        let evaluation = state.contentFilterEvaluation
+        guard evaluation.visibleGalleries.isEmpty,
+              evaluation.pendingFullColorCount == 0
+        else { return .none }
+        state.contentFilter.autoPagedThisCycle = true
+        return .send(.fetchMoreGalleries)
     }
 }
 

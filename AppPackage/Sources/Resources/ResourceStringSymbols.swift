@@ -67,6 +67,122 @@ public nonisolated extension LocalizedStringResource {
 
         public static var clear: LocalizedStringResource { .clear }
 
+        public static var contentFilter: LocalizedStringResource { .contentFilter }
+
+        public static var contentFilterActionContinueSearch: LocalizedStringResource {
+            .contentFilterActionContinueSearch
+        }
+
+        public static var contentFilterActionDisableFilters: LocalizedStringResource {
+            .contentFilterActionDisableFilters
+        }
+
+        public static var contentFilterActionHideUnknown: LocalizedStringResource {
+            .contentFilterActionHideUnknown
+        }
+
+        public static var contentFilterActionResumeScan: LocalizedStringResource {
+            .contentFilterActionResumeScan
+        }
+
+        public static var contentFilterActionViewUnknown: LocalizedStringResource {
+            .contentFilterActionViewUnknown
+        }
+
+        public static func contentFilterAllFilteredDescription(count: Int) -> LocalizedStringResource {
+            .contentFilterAllFilteredDescription(count: count)
+        }
+
+        public static var contentFilterAllFilteredTitle: LocalizedStringResource {
+            .contentFilterAllFilteredTitle
+        }
+
+        public static var contentFilterApplyToFavorites: LocalizedStringResource {
+            .contentFilterApplyToFavorites
+        }
+
+        public static var contentFilterFooter: LocalizedStringResource { .contentFilterFooter }
+
+        public static var contentFilterFullColorOnly: LocalizedStringResource {
+            .contentFilterFullColorOnly
+        }
+
+        public static var contentFilterGayMode: LocalizedStringResource { .contentFilterGayMode }
+
+        public static var contentFilterGayModeOff: LocalizedStringResource { .contentFilterGayModeOff }
+
+        public static var contentFilterGayModeStandard: LocalizedStringResource {
+            .contentFilterGayModeStandard
+        }
+
+        public static var contentFilterGayModeStrict: LocalizedStringResource {
+            .contentFilterGayModeStrict
+        }
+
+        public static var contentFilterMinimalLayoutNotice: LocalizedStringResource {
+            .contentFilterMinimalLayoutNotice
+        }
+
+        public static var contentFilterQuickGayToggle: LocalizedStringResource {
+            .contentFilterQuickGayToggle
+        }
+
+        public static var contentFilterReasonConflictingTags: LocalizedStringResource {
+            .contentFilterReasonConflictingTags
+        }
+
+        public static var contentFilterReasonInsufficientTags: LocalizedStringResource {
+            .contentFilterReasonInsufficientTags
+        }
+
+        public static var contentFilterReasonMissingTags: LocalizedStringResource {
+            .contentFilterReasonMissingTags
+        }
+
+        public static var contentFilterReasonScanPaused: LocalizedStringResource {
+            .contentFilterReasonScanPaused
+        }
+
+        public static var contentFilterReasonScanPending: LocalizedStringResource {
+            .contentFilterReasonScanPending
+        }
+
+        public static var contentFilterReasonTooFewPages: LocalizedStringResource {
+            .contentFilterReasonTooFewPages
+        }
+
+        public static var contentFilterReasonUncertainColor: LocalizedStringResource {
+            .contentFilterReasonUncertainColor
+        }
+
+        public static func contentFilterScanInProgress(count: Int) -> LocalizedStringResource {
+            .contentFilterScanInProgress(count: count)
+        }
+
+        public static var contentFilterScanPausedBudget: LocalizedStringResource {
+            .contentFilterScanPausedBudget
+        }
+
+        public static var contentFilterScanPausedRateLimit: LocalizedStringResource {
+            .contentFilterScanPausedRateLimit
+        }
+
+        public static var contentFilterScanPausedWifi: LocalizedStringResource {
+            .contentFilterScanPausedWifi
+        }
+
+        public static func contentFilterSummaryHidden(count: Int) -> LocalizedStringResource {
+            .contentFilterSummaryHidden(count: count)
+        }
+
+        public static func contentFilterUnknownSection(count: Int) -> LocalizedStringResource {
+            .contentFilterUnknownSection(count: count)
+        }
+
+        public static var contentFilterWifiOnlyScan: LocalizedStringResource {
+            .contentFilterWifiOnlyScan
+        }
+
         public static var consentTitle: LocalizedStringResource { .consentTitle }
 
         public static var consentBody: LocalizedStringResource { .consentBody }

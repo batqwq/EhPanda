@@ -59,6 +59,12 @@ struct WatchedView: View {
         .onSubmit(of: .search) {
             store.send(.fetchGalleries())
         }
+        .onChange(of: store.setting.contentFilterSignature) { _, _ in
+            store.send(.contentFilter(.settingsChanged))
+        }
+        .onChange(of: store.setting.galleryHost) { _, _ in
+            store.send(.contentFilter(.hostChanged))
+        }
         .toolbar(content: toolbar)
         .navigationTitle(.watched)
     }
@@ -67,7 +73,7 @@ struct WatchedView: View {
         if didLogin {
             GalleryList(
                 displayMode: store.setting.galleryListPresentation[.watched],
-                galleries: store.galleries,
+                galleries: store.displayedGalleries,
                 pageNumber: store.pageNumber,
                 loadingState: store.reading.isOpening ? .loading : store.loadingState,
                 footerLoadingState: store.footerLoadingState,
@@ -78,7 +84,21 @@ struct WatchedView: View {
                 translateAction: {
                     store.tagTranslator.lookup(word: $0, returnOriginal: !store.setting.translateTags)
                 },
-                downloadBadges: store.downloadBadges
+                downloadBadges: store.downloadBadges,
+                contentFilter: GalleryContentFilterPresentation(
+                    listState: store.contentFilter,
+                    rawGalleries: store.galleries,
+                    evaluation: store.contentFilterEvaluation,
+                    setting: store.setting,
+                    inFavorites: false,
+                    canContinuePagination: store.pageNumber.hasNextPage()
+                ),
+                contentFilterActions: GalleryContentFilterActions(
+                    toggleUnknown: { store.send(.contentFilter(.toggleUnknown)) },
+                    continueSearch: { store.send(.contentFilter(.continueSearch)) },
+                    resumeScan: { store.send(.contentFilter(.resumeScan)) },
+                    disableFilters: { store.send(.contentFilter(.disableFilters)) }
+                )
             )
             .galleryReading(store.scope(\.reading, action: \.reading))
             .transition(.opacity)
@@ -90,6 +110,9 @@ struct WatchedView: View {
     }
 
     @ContentBuilder private func toolbar() -> some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            GalleryContentFilterMenu(scope: .watched)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             GalleryLayoutPicker(scope: .watched)
         }

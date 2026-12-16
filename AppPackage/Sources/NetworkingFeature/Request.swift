@@ -277,15 +277,18 @@ public struct GalleriesResult: Sendable {
     public init(
         pageNumber: PageNumber,
         dateSeekNavigation: DateSeekNavigation? = nil,
-        galleries: [Gallery]
+        galleries: [Gallery],
+        isMinimalDisplayMode: Bool = false
     ) {
         self.pageNumber = pageNumber
         self.dateSeekNavigation = dateSeekNavigation
         self.galleries = galleries
+        self.isMinimalDisplayMode = isMinimalDisplayMode
     }
     public let pageNumber: PageNumber
     public let dateSeekNavigation: DateSeekNavigation?
     public let galleries: [Gallery]
+    public let isMinimalDisplayMode: Bool
 }
 
 public struct FavoritesGalleriesResult: Sendable {
@@ -293,17 +296,20 @@ public struct FavoritesGalleriesResult: Sendable {
         pageNumber: PageNumber,
         dateSeekNavigation: DateSeekNavigation? = nil,
         sortOrder: FavoritesSortOrder? = nil,
-        galleries: [Gallery]
+        galleries: [Gallery],
+        isMinimalDisplayMode: Bool = false
     ) {
         self.pageNumber = pageNumber
         self.dateSeekNavigation = dateSeekNavigation
         self.sortOrder = sortOrder
         self.galleries = galleries
+        self.isMinimalDisplayMode = isMinimalDisplayMode
     }
     public let pageNumber: PageNumber
     public let dateSeekNavigation: DateSeekNavigation?
     public let sortOrder: FavoritesSortOrder?
     public let galleries: [Gallery]
+    public let isMinimalDisplayMode: Bool
 }
 
 public struct GalleryArchiveResponse: Sendable {

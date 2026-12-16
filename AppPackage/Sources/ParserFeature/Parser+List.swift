@@ -29,6 +29,10 @@ extension Parser {
         }
         return galleries
     }
+
+    public static func parseIsMinimalDisplayMode(doc: any HTMLDocument) -> Bool {
+        parseDisplayMode(doc: doc) == "Minimal"
+    }
 }
 
 // MARK: DisplayMode

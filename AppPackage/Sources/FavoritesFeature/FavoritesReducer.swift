@@ -1,6 +1,7 @@
 import AnalyticsClient
 public import AppModels
 import AppTools
+public import ClassificationClient
 public import ComposableArchitecture
 import CookieClient
 public import DateSeekFeature
@@ -11,6 +12,7 @@ import HapticsClient
 import IdentifiedCollections
 public import NetworkingFeature
 public import QuickSearchFeature
+public import Sharing
 import SwiftUI
 
 @Reducer
@@ -25,6 +27,7 @@ public struct FavoritesReducer: Sendable {
     private enum CancelID {
         case observeLogin
         case observeDownloads
+        case fullColorScan
     }
 
     @Reducer
@@ -37,7 +40,7 @@ public struct FavoritesReducer: Sendable {
     public struct State: Equatable {
         @SharedReader(.tagTranslator) public var tagTranslator: TagTranslator
         @SharedReader(.user) public var user: User
-        @SharedReader(.setting) public var setting: Setting
+        @Shared(.setting) public var setting: Setting
         public var path = StackState<GalleryPath.State>()
         @Presents public var destination: Destination.State?
         public var reading = GalleryReadingReducer.State()
@@ -57,9 +60,21 @@ public struct FavoritesReducer: Sendable {
         /// Favorites shows as its own empty state. A keyword search or a date-seek with no hits is "no
         /// results" instead and stays `.failed(.notFound)` (owner decision).
         public var emptyFavoritesIndices = Set<Int>()
+        public var contentFilter = ContentFilterListState()
 
         var galleries: [Gallery]? {
             rawGalleries[favoritesIndex]
+        }
+        var contentFilterEvaluation: ContentFilterEvaluationResult {
+            contentFilter.evaluate(
+                galleries: galleries ?? [],
+                setting: setting,
+                inFavorites: true
+            )
+        }
+        var displayedGalleries: [Gallery]? {
+            guard galleries != nil else { return nil }
+            return contentFilterEvaluation.visibleGalleries
         }
         var pageNumber: PageNumber? {
             rawPageNumber[favoritesIndex]
@@ -95,6 +110,7 @@ public struct FavoritesReducer: Sendable {
         case quickSearchButtonTapped
         case dateSeekButtonTapped(DateSeekNavigation)
         case destination(PresentationAction<Destination.Action>)
+        case contentFilter(ContentFilterAction)
         case onNotLoginViewButtonTapped
 
         case fetchGalleries(keyword: String? = nil, sortOrder: FavoritesSortOrder? = nil)
@@ -107,6 +123,8 @@ public struct FavoritesReducer: Sendable {
     }
 
     @Dependency(\.analyticsClient) private var analyticsClient
+    @Dependency(\.classificationClient) private var classificationClient
+    @Dependency(\.continuousClock) private var clock
     @Dependency(\.cookieClient) private var cookieClient
     @Dependency(\.downloadClient) private var downloadClient
     @Dependency(\.galleryClient) private var galleryClient
@@ -189,6 +207,20 @@ public struct FavoritesReducer: Sendable {
                 guard let id = state.path.detailID(forGID: gid) else { return .none }
                 return .send(.path(.element(id: id, action: .detail(.fetchGalleryDetail))))
 
+            case let .path(.element(id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags))))):
+                guard !tags.isEmpty else { return .none }
+                var effects: [Effect<Action>] = [
+                    .send(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))
+                ]
+                for id in state.path.ids {
+                    if case .detailSearch = state.path[id: id] {
+                        effects.append(.send(.path(.element(
+                            id: id, action: .detailSearch(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))
+                        ))))
+                    }
+                }
+                return .merge(effects)
+
             case let .path(.element(id: _, action: elementAction)):
                 guard let next = GalleryNavigation.nextScreen(for: elementAction) else { return .none }
                 return GalleryNavigation.presentationEffect(
@@ -209,9 +241,13 @@ public struct FavoritesReducer: Sendable {
                 guard index != state.favoritesIndex else { return .none }
                 state.favoritesIndex = index
                 state.reading.cancelOpening()
-                guard cookieClient.didLogin else { return .none }
-                guard state.galleries?.isEmpty != false else { return .none }
-                return .send(.fetchGalleries())
+                if state.contentFilter.autoPagedThisCycle {
+                    state.contentFilter.autoPagedThisCycle = false
+                }
+                let scanEffect = refreshClassificationEffect(state: &state)
+                guard cookieClient.didLogin else { return scanEffect }
+                guard state.galleries?.isEmpty != false else { return scanEffect }
+                return .merge(scanEffect, .send(.fetchGalleries()))
 
             case .quickSearchButtonTapped:
                 state.destination = .quickSearch(QuickSearchReducer.State())
@@ -236,6 +272,9 @@ public struct FavoritesReducer: Sendable {
                 } else {
                     state.rawPageNumber[state.favoritesIndex]?.resetPages()
                 }
+                if state.contentFilter.autoPagedThisCycle {
+                    state.contentFilter.autoPagedThisCycle = false
+                }
                 let host = state.setting.galleryHost
                 return .run { [index = state.favoritesIndex, keyword = state.keyword] send in
                     let result = await Result.Swift::init { () async throws(AppError) in
@@ -255,6 +294,14 @@ public struct FavoritesReducer: Sendable {
                     state.rawPageNumber[targetFavIndex] = pageNumber
                     state.rawDateSeekNavigation[targetFavIndex] = fetchResult.dateSeekNavigation
                     state.rawGalleries[targetFavIndex] = galleries
+                    if targetFavIndex == state.favoritesIndex {
+                        if state.contentFilter.isMinimalDisplayMode != fetchResult.isMinimalDisplayMode {
+                            state.contentFilter.isMinimalDisplayMode = fetchResult.isMinimalDisplayMode
+                        }
+                        if state.contentFilter.autoPagedThisCycle {
+                            state.contentFilter.autoPagedThisCycle = false
+                        }
+                    }
                     guard !galleries.isEmpty else {
                         // A keyword search with no hits is "no results": the shared not-found error.
                         guard keyword.isEmpty else {
@@ -269,7 +316,13 @@ public struct FavoritesReducer: Sendable {
                     if let sortOrder = fetchResult.sortOrder {
                         state.sortOrder = sortOrder
                     }
-                    return .none
+                    guard targetFavIndex == state.favoritesIndex,
+                          state.setting.contentFiltersActive(inFavorites: true)
+                    else { return .none }
+                    return .merge(
+                        refreshClassificationEffect(state: &state),
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    )
                 case .failure(let error):
                     state.rawLoadingState[targetFavIndex] = .failed(error)
                 }
@@ -298,12 +351,33 @@ public struct FavoritesReducer: Sendable {
                     if let sortOrder = fetchResult.sortOrder {
                         state.sortOrder = sortOrder
                     }
+                    if targetFavIndex == state.favoritesIndex,
+                       state.contentFilter.isMinimalDisplayMode != fetchResult.isMinimalDisplayMode {
+                        state.contentFilter.isMinimalDisplayMode = fetchResult.isMinimalDisplayMode
+                    }
+                    let cursorAdvanced = fetchResult.pageNumber.advances(from: previous)
                     if state.rawGalleries[targetFavIndex, default: []].appendNew(fetchResult.galleries) > 0 {
                         state.rawLoadingState[targetFavIndex] = .idle
+                        guard targetFavIndex == state.favoritesIndex,
+                              state.setting.contentFiltersActive(inFavorites: true)
+                        else { return .none }
+                        return .merge(
+                            refreshClassificationEffect(state: &state),
+                            autoPaginateIfNeeded(state: &state, cursorAdvanced: cursorAdvanced)
+                        )
+                    }
+                    if targetFavIndex == state.favoritesIndex,
+                       state.setting.contentFiltersActive(inFavorites: true),
+                       state.contentFilter.autoPagedThisCycle {
                         return .none
                     }
                     // Nothing new leaves the last gallery where it was, so no scroll will ask again: go on from here.
-                    return fetchResult.pageNumber.advances(from: previous) ? .send(.fetchMoreGalleries) : .none
+                    guard cursorAdvanced else { return .none }
+                    if targetFavIndex == state.favoritesIndex,
+                       state.setting.contentFiltersActive(inFavorites: true) {
+                        state.contentFilter.autoPagedThisCycle = true
+                    }
+                    return .send(.fetchMoreGalleries)
 
                 case .failure(let error):
                     state.rawFooterLoadingState[targetFavIndex] = .failed(error)
@@ -343,6 +417,10 @@ public struct FavoritesReducer: Sendable {
                 switch result {
                 case .success(let response):
                     let galleries = response.galleries
+                    if targetFavIndex == state.favoritesIndex,
+                       state.contentFilter.isMinimalDisplayMode != response.isMinimalDisplayMode {
+                        state.contentFilter.isMinimalDisplayMode = response.isMinimalDisplayMode
+                    }
                     guard !galleries.isEmpty else {
                         state.rawLoadingState[targetFavIndex] = .failed(.notFound)
                         return .none
@@ -350,11 +428,42 @@ public struct FavoritesReducer: Sendable {
                     state.rawPageNumber[targetFavIndex] = response.pageNumber
                     state.rawDateSeekNavigation[targetFavIndex] = response.dateSeekNavigation
                     state.rawGalleries[targetFavIndex] = galleries
-                    return .none
+                    guard targetFavIndex == state.favoritesIndex,
+                          state.setting.contentFiltersActive(inFavorites: true)
+                    else { return .none }
+                    return .merge(
+                        refreshClassificationEffect(state: &state),
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    )
                 case .failure(let error):
                     state.rawLoadingState[targetFavIndex] = .failed(error)
                 }
                 return .none
+
+            case .contentFilter(let action):
+                return ContentFilterListEffectHelper.reduce(
+                    action,
+                    rawGalleries: state.galleries ?? [],
+                    state: &state.contentFilter,
+                    setting: state.setting,
+                    inFavorites: true,
+                    cancelID: CancelID.fullColorScan,
+                    classificationClient: classificationClient,
+                    clock: clock,
+                    onDisableFilters: {
+                        state.$setting.withLock {
+                            $0.gayMode = .off
+                            $0.fullColorOnly = false
+                        }
+                    },
+                    onContinueSearch: {
+                        state.pageNumber?.hasNextPage() == true ? .send(.fetchMoreGalleries) : .none
+                    },
+                    onAutoPaginateIfNeeded: {
+                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
+                    },
+                    embed: Action.contentFilter
+                )
 
             case .destination, .reading:
                 return .none
@@ -374,6 +483,34 @@ public struct FavoritesReducer: Sendable {
         .forEach(\.path, action: \.path)
         .signalsErrors(of: \.rawLoadingState, on: .favorites)
         .signalsErrors(of: \.rawFooterLoadingState, on: .favorites)
+    }
+
+    private func refreshClassificationEffect(state: inout State) -> Effect<Action> {
+        ContentFilterListEffectHelper.refreshClassification(
+            rawGalleries: state.galleries ?? [],
+            state: &state.contentFilter,
+            setting: state.setting,
+            inFavorites: true,
+            cancelID: CancelID.fullColorScan,
+            classificationClient: classificationClient,
+            clock: clock,
+            embed: Action.contentFilter
+        )
+    }
+
+    private func autoPaginateIfNeeded(state: inout State, cursorAdvanced: Bool) -> Effect<Action> {
+        guard state.setting.contentFiltersActive(inFavorites: true),
+              cursorAdvanced,
+              !state.contentFilter.autoPagedThisCycle,
+              state.pageNumber?.hasNextPage() == true,
+              !(state.galleries ?? []).isEmpty
+        else { return .none }
+        let evaluation = state.contentFilterEvaluation
+        guard evaluation.visibleGalleries.isEmpty,
+              evaluation.pendingFullColorCount == 0
+        else { return .none }
+        state.contentFilter.autoPagedThisCycle = true
+        return .send(.fetchMoreGalleries)
     }
 }
 

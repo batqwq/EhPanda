@@ -298,6 +298,12 @@ struct AppReducer {
             case .appDelegate:
                 return .none
 
+            case let .presentation(.gallery(.presented(.detail(.delegate(.didUpdateGalleryTags(gid, tags)))))),
+                 let .presentation(.gallery(.presented(.path(.element(
+                     id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags)))
+                 ))))):
+                return cacheDetailTagsEffects(gid: gid, tags: tags)
+
             case .presentation:
                 return .none
 
@@ -788,5 +794,14 @@ private extension AppReducer {
 
         return automation.autoDownloadGID != nil
             && state.settingState.setting.galleryHost == .exhentai
+    }
+
+    func cacheDetailTagsEffects(gid: String, tags: [GalleryTag]) -> Effect<Action> {
+        guard !tags.isEmpty else { return .none }
+        return .merge(
+            .send(.home(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))),
+            .send(.favorites(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))),
+            .send(.searchRoot(.cacheDetailTags(gid: gid, tags: tags)))
+        )
     }
 }

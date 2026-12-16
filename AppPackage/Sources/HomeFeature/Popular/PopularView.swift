@@ -28,7 +28,20 @@ struct PopularView: View {
             readAction: { store.send(.reading(.open($0))) },
             translateAction: {
                 store.tagTranslator.lookup(word: $0, returnOriginal: !store.setting.translateTags)
-            }
+            },
+            contentFilter: GalleryContentFilterPresentation(
+                listState: store.contentFilter,
+                rawGalleries: store.titleMatchedGalleries,
+                evaluation: store.contentFilterEvaluation,
+                setting: store.setting,
+                inFavorites: false,
+                canContinuePagination: false
+            ),
+            contentFilterActions: GalleryContentFilterActions(
+                toggleUnknown: { store.send(.contentFilter(.toggleUnknown)) },
+                resumeScan: { store.send(.contentFilter(.resumeScan)) },
+                disableFilters: { store.send(.contentFilter(.disableFilters)) }
+            )
         )
         .galleryReading(store.scope(\.reading, action: \.reading))
         .sheet(
@@ -38,12 +51,19 @@ struct PopularView: View {
                 .privacyMask()
         }
         .searchable(text: $store.keyword, placement: .navigationBarDrawer, prompt: .filter)
+        .onChange(of: store.setting.contentFilterSignature) { _, _ in
+            store.send(.contentFilter(.settingsChanged))
+        }
+        .onChange(of: store.setting.galleryHost) { _, _ in
+            store.send(.contentFilter(.hostChanged))
+        }
         .toolbar(content: toolbar)
         .navigationTitle(.popular)
     }
 
     private func toolbar() -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            GalleryContentFilterMenu(scope: .popular)
             GalleryLayoutPicker(scope: .popular)
             FiltersButton {
                 store.send(.filtersButtonTapped)

@@ -95,6 +95,7 @@ public struct SearchRootReducer: Sendable {
         case removeAllHistoryGalleries
         case fetchHistoryGalleries
         case fetchHistoryGalleriesDone(Result<[Gallery], AppError>)
+        case cacheDetailTags(gid: String, tags: [GalleryTag])
     }
 
     @Dependency(\.analyticsClient) private var analyticsClient
@@ -179,6 +180,29 @@ public struct SearchRootReducer: Sendable {
             case let .path(.element(id: _, action: .gallery(.comments(.delegate(.performedCommentAction(gid)))))):
                 guard let id = state.path.galleryDetailID(forGID: gid) else { return .none }
                 return .send(.path(.element(id: id, action: .gallery(.detail(.fetchGalleryDetail)))))
+
+            case let .path(.element(id: _, action: .gallery(.detail(.delegate(.didUpdateGalleryTags(gid, tags)))))):
+                return .send(.cacheDetailTags(gid: gid, tags: tags))
+
+            case let .cacheDetailTags(gid, tags):
+                guard !tags.isEmpty else { return .none }
+                var effects = [Effect<Action>]()
+                for id in state.path.ids {
+                    switch state.path[id: id] {
+                    case .search:
+                        effects.append(.send(.path(.element(
+                            id: id, action: .search(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))
+                        ))))
+                    case .gallery(.detailSearch):
+                        effects.append(.send(.path(.element(
+                            id: id,
+                            action: .gallery(.detailSearch(.contentFilter(.cacheDetailTags(gid: gid, tags: tags))))
+                        ))))
+                    default:
+                        break
+                    }
+                }
+                return effects.isEmpty ? .none : .merge(effects)
 
             case let .path(.element(id: _, action: .gallery(galleryAction))):
                 guard let next = GalleryNavigation.nextScreen(for: galleryAction) else { return .none }

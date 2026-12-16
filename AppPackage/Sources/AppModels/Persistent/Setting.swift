@@ -28,7 +28,11 @@ public struct Setting: Codable, Equatable, Sendable, MigratableModel {
         contentDividerHeight: Double = 0,
         maximumScaleFactor: Double = 3,
         doubleTapScaleFactor: Double = 2,
-        bypassSNIFiltering: Bool = false
+        bypassSNIFiltering: Bool = false,
+        gayMode: GayMode = .off,
+        fullColorOnly: Bool = false,
+        fullColorAutoScanOnWiFiOnly: Bool = true,
+        applyContentFiltersToFavorites: Bool = false
     ) {
         self.galleryHost = galleryHost
         self.showNewDawnGreeting = showNewDawnGreeting
@@ -54,6 +58,10 @@ public struct Setting: Codable, Equatable, Sendable, MigratableModel {
         self.maximumScaleFactor = maximumScaleFactor
         self.doubleTapScaleFactor = doubleTapScaleFactor
         self.bypassSNIFiltering = bypassSNIFiltering
+        self.gayMode = gayMode
+        self.fullColorOnly = fullColorOnly
+        self.fullColorAutoScanOnWiFiOnly = fullColorAutoScanOnWiFiOnly
+        self.applyContentFiltersToFavorites = applyContentFiltersToFavorites
     }
     /// This model's schema history (oldest → newest); see `SchemaVersioned` / `VersionedSchema`.
     /// `currentSchemaVersion` derives from the head. Append a `VersionedSchema` and adopt
@@ -138,6 +146,14 @@ public struct Setting: Codable, Equatable, Sendable, MigratableModel {
             analyticsLevel = nil
         }
         bypassSNIFiltering = try container.decode(Bool.self, forKey: .bypassSNIFiltering)
+        gayMode = try container.decodeIfPresent(GayMode.self, forKey: .gayMode) ?? .off
+        fullColorOnly = try container.decodeIfPresent(Bool.self, forKey: .fullColorOnly) ?? false
+        fullColorAutoScanOnWiFiOnly = try container.decodeIfPresent(
+            Bool.self, forKey: .fullColorAutoScanOnWiFiOnly
+        ) ?? true
+        applyContentFiltersToFavorites = try container.decodeIfPresent(
+            Bool.self, forKey: .applyContentFiltersToFavorites
+        ) ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -149,6 +165,7 @@ public struct Setting: Codable, Equatable, Sendable, MigratableModel {
         case contentDividerHeight, maximumScaleFactor, doubleTapScaleFactor, downloadThreadLimit
         case downloadAllowCellular, downloadAutoRetryFailedPages, ageDeclarationVersion, analyticsLevel
         case bypassSNIFiltering, webtoonVerticalReadingPreference
+        case gayMode, fullColorOnly, fullColorAutoScanOnWiFiOnly, applyContentFiltersToFavorites
     }
     // A self-validating field: it rejects a newer/downgrade blob on decode (see `SchemaVersion`), which
     // fails the whole decode so Sharing resets to the key default. Synthesized Codable is otherwise
@@ -268,10 +285,34 @@ public struct Setting: Codable, Equatable, Sendable, MigratableModel {
     /// The analytics level the user chose; `nil` = not chosen yet, so nothing is sent (D-04, D-06a).
     public var analyticsLevel: AnalyticsLevel?
 
+    // Content Filters
+    public var gayMode: GayMode = .off
+    public var fullColorOnly = false
+    public var fullColorAutoScanOnWiFiOnly = true
+    public var applyContentFiltersToFavorites = false
+
     // Laboratory
     public var bypassSNIFiltering = false
 }
 extension Setting {
+    public var hasActiveContentFilters: Bool {
+        gayMode.isActive || fullColorOnly
+    }
+
+    public func contentFiltersActive(inFavorites: Bool) -> Bool {
+        guard hasActiveContentFilters else { return false }
+        return !inFavorites || applyContentFiltersToFavorites
+    }
+
+    public var contentFilterSignature: ContentFilterSignature {
+        ContentFilterSignature(
+            gayMode: gayMode,
+            fullColorOnly: fullColorOnly,
+            fullColorAutoScanOnWiFiOnly: fullColorAutoScanOnWiFiOnly,
+            applyContentFiltersToFavorites: applyContentFiltersToFavorites
+        )
+    }
+
     public var downloadRequestOptions: DownloadRequestOptions {
         .init(
             threadLimit: downloadThreadLimit,
@@ -360,4 +401,46 @@ extension ReadingDirection {
             return .readingDirectionLeftToRight
         }
     }
+}
+
+public enum GayMode: Int, Codable, Equatable, Hashable, CaseIterable, Identifiable, Sendable {
+    public var id: Int { rawValue }
+
+    case off = 0
+    case standard = 1
+    case strict = 2
+
+    public var isActive: Bool {
+        self != .off
+    }
+
+    public var value: LocalizedStringResource {
+        switch self {
+        case .off:
+            return .contentFilterGayModeOff
+        case .standard:
+            return .contentFilterGayModeStandard
+        case .strict:
+            return .contentFilterGayModeStrict
+        }
+    }
+}
+
+public struct ContentFilterSignature: Equatable, Hashable, Sendable {
+    public init(
+        gayMode: GayMode,
+        fullColorOnly: Bool,
+        fullColorAutoScanOnWiFiOnly: Bool,
+        applyContentFiltersToFavorites: Bool
+    ) {
+        self.gayMode = gayMode
+        self.fullColorOnly = fullColorOnly
+        self.fullColorAutoScanOnWiFiOnly = fullColorAutoScanOnWiFiOnly
+        self.applyContentFiltersToFavorites = applyContentFiltersToFavorites
+    }
+
+    public let gayMode: GayMode
+    public let fullColorOnly: Bool
+    public let fullColorAutoScanOnWiFiOnly: Bool
+    public let applyContentFiltersToFavorites: Bool
 }

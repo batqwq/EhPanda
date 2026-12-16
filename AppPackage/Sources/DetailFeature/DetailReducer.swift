@@ -27,6 +27,7 @@ public struct DetailReducer: Sendable {
         )
         case pushDetailSearch(String)
         case pushGalleryInfo(gallery: Gallery, galleryDetail: GalleryDetail)
+        case didUpdateGalleryTags(gid: String, tags: [GalleryTag])
     }
 
     @Reducer

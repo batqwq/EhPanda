@@ -1,8 +1,10 @@
 public import AppModels
 import AppTools
+import ClassificationClient
 public import ComposableArchitecture
 import Foundation
 import NetworkingFeature
+import Sharing
 
 /// Home's three gallery-list fetches, injected so a capture scene can supply selected galleries.
 ///
@@ -50,8 +52,20 @@ extension HomeClient {
     public static let live = Self(
         fetchPopularGalleries: { (host: GalleryHost, filter: AppModels.Filter) async throws(AppError) in
             let galleries = try await PopularGalleriesRequest(host: host, filter: filter).response()
+            @SharedReader(.setting) var setting
+            let records: [String: GalleryClassificationRecord] = if setting.hasActiveContentFilters,
+                                                                 setting.fullColorOnly {
+                await ClassificationClientKey.liveValue.cachedRecords(host, galleries.map(\.gid))
+            } else {
+                [:]
+            }
             var generator = SystemRandomNumberGenerator()
-            return arrangedCarousel(galleries, using: &generator)
+            return arrangedCarousel(
+                galleries,
+                setting: setting,
+                classificationRecords: records,
+                using: &generator
+            )
         },
         fetchFrontPageGalleries: { (host: GalleryHost, filter: AppModels.Filter) async throws(AppError) in
             let response = try await FrontPageGalleriesRequest(host: host, filter: filter).response()
@@ -62,16 +76,57 @@ extension HomeClient {
         }
     )
 
-    /// Arranges popular galleries into the hero carousel: the ten longest titles, without repeated
-    /// trimmed titles, at most six of them, in random order.
+    /// Arranges popular galleries into the hero carousel: filters eligible galleries when content
+    /// filters are active before taking the ten longest titles, without repeated trimmed titles, at
+    /// most six of them, in random order.
     ///
     /// The order is random by design, so every launch shows a different carousel. The generator is
     /// a parameter only so tests can make that order reproducible.
     static func arrangedCarousel(
         _ galleries: [Gallery],
+        setting: Setting = Setting(),
+        classificationRecords: [String: GalleryClassificationRecord] = [:],
         using generator: inout some RandomNumberGenerator
     ) -> [Gallery] {
-        let longestTitles = Array(galleries.sorted(by: { $0.title.count > $1.title.count }).prefix(10))
+        let candidates: [Gallery]
+        if setting.hasActiveContentFilters {
+            let gayEligible: [Gallery] = if setting.gayMode.isActive {
+                galleries.filter({
+                    GayModeClassifier.classify(tags: $0.tags, mode: setting.gayMode).isPassed
+                })
+            } else {
+                galleries
+            }
+            if setting.fullColorOnly {
+                let knownFullColor = gayEligible.filter({ gallery in
+                    if FullColorTagClassifier.evaluate(tags: gallery.tags) == .strongPass {
+                        return true
+                    }
+                    let digest = FullColorSamplingPlan.versionDigest(for: gallery)
+                    if let record = classificationRecords[gallery.gid],
+                       record.isFresh(expectedDigest: digest, now: .now) {
+                        return record.verdict.isPassed
+                    }
+                    return false
+                })
+                let nonBlockedCandidates = gayEligible.filter({ gallery in
+                    let digest = FullColorSamplingPlan.versionDigest(for: gallery)
+                    if let record = classificationRecords[gallery.gid],
+                       record.isFresh(expectedDigest: digest, now: .now) {
+                        return record.verdict != .blockedGrayscale
+                    }
+                    return true
+                })
+                // Prefer confirmed full-color items, but allow non-blocked candidates so async
+                // scanning in HomeReducer can classify uncached items without reshuffling.
+                candidates = knownFullColor.count >= 6 ? knownFullColor : nonBlockedCandidates
+            } else {
+                candidates = gayEligible
+            }
+        } else {
+            candidates = galleries
+        }
+        let longestTitles = Array(candidates.sorted(by: { $0.title.count > $1.title.count }).prefix(10))
         var carousel = Array(longestTitles.removeDuplicates(by: \.trimmedTitle).prefix(6))
         carousel.shuffle(using: &generator)
         return carousel

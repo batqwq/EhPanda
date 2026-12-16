@@ -1,0 +1,93 @@
+name: Fork Build & IPA
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+env:
+  SCHEME_NAME: 'EhPanda'
+
+jobs:
+  test:
+    name: Offline Unit Tests (xcode-27)
+    runs-on: xcode-27
+    if: ${{ !contains(github.event.head_commit.message, '[skip test]') }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Install iOS 27 Platform
+        uses: nick-fields/retry@v4
+        with:
+          retry_on: error
+          max_attempts: 10
+          timeout_minutes: 999
+          command: xcodebuild -downloadPlatform iOS
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Run offline unit tests
+        run: xcodebuild clean test
+          -skipMacroValidation
+          -skipPackagePluginValidation
+          -scheme ${{ env.SCHEME_NAME }}
+          -testPlan FeatureTests
+          -destination 'platform=iOS Simulator,name=iPhone Air,OS=27.0'
+          -onlyUsePackageVersionsFromResolvedFile
+          -resultBundlePath '${{ runner.temp }}/ForkFeatureTests.xcresult'
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-feature-test-results
+          path: ${{ runner.temp }}/ForkFeatureTests.xcresult
+          if-no-files-found: ignore
+
+  build-ipa:
+    name: Export Unsigned IPA (xcode-27)
+    needs: test
+    runs-on: xcode-27
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Install iOS 27 Platform
+        uses: nick-fields/retry@v4
+        with:
+          retry_on: error
+          max_attempts: 10
+          timeout_minutes: 999
+          command: xcodebuild -downloadPlatform iOS
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Archive unsigned build
+        run: xcodebuild archive
+          -skipMacroValidation
+          -skipPackagePluginValidation
+          -scheme ${{ env.SCHEME_NAME }}
+          -destination 'generic/platform=iOS'
+          -onlyUsePackageVersionsFromResolvedFile
+          -archivePath '${{ runner.temp }}/builds/EhPanda.xcarchive'
+          CODE_SIGN_IDENTITY=
+          CODE_SIGN_ENTITLEMENTS=
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          GCC_OPTIMIZATION_LEVEL=s
+          SWIFT_OPTIMIZATION_LEVEL=-O
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          builds_dir="${{ runner.temp }}/builds"
+          app_path="$builds_dir/EhPanda.xcarchive/Products/Applications/${{ env.SCHEME_NAME }}.app"
+          ipa_path="$builds_dir/EhPanda-Unsigned.ipa"
+          [[ -d "$app_path" ]] || { echo "::error::Archived app not found at $app_path"; exit 1; }
+          bash ./actions-tool/package-channel.sh "$app_path" github "$ipa_path"
+          [[ -s "$ipa_path" ]] || { echo "::error::Packaged IPA is empty"; exit 1; }
+          unzip -l "$ipa_path" | grep -q "Payload/${{ env.SCHEME_NAME }}.app/Info.plist"
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: EhPanda-Unsigned-IPA
+          path: ${{ runner.temp }}/builds/EhPanda-Unsigned.ipa
+          if-no-files-found: error

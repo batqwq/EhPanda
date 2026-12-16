@@ -1,5 +1,6 @@
 import AnalyticsClient
 import AppModels
+import ClassificationClient
 import ComposableArchitecture
 import DetailFeature
 import DeviceClient
@@ -13,8 +14,11 @@ extension HomeReducer {
     var reducerBody: some Reducer<State, Action> {
         BindingReducer()
             .onChange(of: \.cardPageIndex) { _, state in
-                guard state.cardPageIndex < state.popularGalleries.count else { return .none }
-                state.currentCardID = state.popularGalleries[state.cardPageIndex].gid
+                let displayed = state.displayedPopularGalleries
+                guard state.cardPageIndex >= 0,
+                      let element = displayed.dropFirst(state.cardPageIndex).first
+                else { return .none }
+                state.currentCardID = element.gid
                 state.allowsCardHitTesting = false
                 return .run { send in
                     try await Task.sleep(for: .milliseconds(300))
@@ -81,6 +85,35 @@ extension HomeReducer {
 
             case .delegate:
                 return .none
+
+            case .contentFilter(let filterAction):
+                let isTagUpdate: Bool = if case .cacheDetailTags = filterAction { true } else { false }
+                let homeEffect = ContentFilterListEffectHelper.reduce(
+                    filterAction,
+                    rawGalleries: state.allHomeGalleries,
+                    state: &state.contentFilter,
+                    setting: state.setting,
+                    inFavorites: false,
+                    cancelID: Self.cancelIDForFullColorScan,
+                    classificationClient: classificationClient,
+                    clock: clock,
+                    onDisableFilters: {
+                        state.$setting.withLock {
+                            $0.gayMode = .off
+                            $0.fullColorOnly = false
+                        }
+                    },
+                    onContinueSearch: { .none },
+                    onAutoPaginateIfNeeded: { .none },
+                    embed: Action.contentFilter
+                )
+                state.reconcileCarouselSelection()
+                guard isTagUpdate else { return homeEffect }
+                var forwardEffects = [homeEffect]
+                if case let .cacheDetailTags(gid, tags) = filterAction {
+                    forwardEffects.append(contentsOf: forwardTagUpdatesEffects(gid: gid, tags: tags, state: state))
+                }
+                return .merge(forwardEffects)
 
             case .sheet(.presented(.root(.watched(.onNotLoginViewButtonTapped)))):
                 state.opensAccountAfterSheetDismissal = true
@@ -180,6 +213,19 @@ extension HomeReducer {
                 guard let id = state.path.galleryDetailID(forGID: gid) else { return .none }
                 return .send(.path(.element(id: id, action: .gallery(.detail(.fetchGalleryDetail)))))
 
+            case let .path(.element(id: _, action: .gallery(.detail(.delegate(.didUpdateGalleryTags(gid, tags)))))):
+                return .send(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))
+
+            case let .sheet(.presented(.root(.gallery(.detail(.delegate(.didUpdateGalleryTags(gid, tags))))))),
+                 let .sheet(.presented(.root(.gallery(.path(.element(
+                     id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags)))
+                 )))))),
+                 let .sheet(.presented(.gallery(.presented(.detail(.delegate(.didUpdateGalleryTags(gid, tags))))))),
+                 let .sheet(.presented(.gallery(.presented(.path(.element(
+                     id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags)))
+                 )))))):
+                return .send(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))
+
             case let .path(.element(id: _, action: .gallery(galleryAction))):
                 guard let next = GalleryNavigation.nextScreen(for: galleryAction) else { return .none }
                 return GalleryNavigation.presentationEffect(
@@ -231,7 +277,7 @@ extension HomeReducer {
                         return .none
                     }
                     state.setPopularGalleries(galleries)
-                    return .none
+                    return refreshHomeClassificationIfNeeded(&state)
                 case .failure(let error):
                     state.popularLoadingState = .failed(error)
                 }
@@ -258,7 +304,7 @@ extension HomeReducer {
                         return .none
                     }
                     state.setFrontPageGalleries(galleries)
-                    return .none
+                    return refreshHomeClassificationIfNeeded(&state)
                 case .failure(let error):
                     state.frontPageLoadingState = .failed(error)
                 }
@@ -284,7 +330,7 @@ extension HomeReducer {
                         return .none
                     }
                     state.toplistsGalleries[catIndex] = galleries
-                    return .none
+                    return refreshHomeClassificationIfNeeded(&state)
                 case .failure(let error):
                     state.toplistsLoadingState[catIndex] = .failed(error)
                 }
@@ -351,5 +397,64 @@ extension HomeReducer {
         case .history:
             return .history
         }
+    }
+
+    private func refreshHomeClassificationIfNeeded(_ state: inout State) -> Effect<Action> {
+        guard state.setting.hasActiveContentFilters, state.setting.fullColorOnly else {
+            return .none
+        }
+        return ContentFilterListEffectHelper.refreshClassification(
+            rawGalleries: state.allHomeGalleries,
+            state: &state.contentFilter,
+            setting: state.setting,
+            inFavorites: false,
+            cancelID: Self.cancelIDForFullColorScan,
+            classificationClient: classificationClient,
+            clock: clock,
+            embed: Action.contentFilter
+        )
+    }
+
+    private func forwardTagUpdatesEffects(
+        gid: String,
+        tags: [GalleryTag],
+        state: State
+    ) -> [Effect<Action>] {
+        guard !tags.isEmpty else { return [] }
+        var effects = [Effect<Action>]()
+        let tagAction = ContentFilterAction.cacheDetailTags(gid: gid, tags: tags)
+        for id in state.path.ids {
+            switch state.path[id: id] {
+            case .frontPage:
+                effects.append(.send(.path(.element(id: id, action: .frontPage(.contentFilter(tagAction))))))
+            case .popular:
+                effects.append(.send(.path(.element(id: id, action: .popular(.contentFilter(tagAction))))))
+            case .toplists:
+                effects.append(.send(.path(.element(id: id, action: .toplists(.contentFilter(tagAction))))))
+            case .watched:
+                effects.append(.send(.path(.element(id: id, action: .watched(.contentFilter(tagAction))))))
+            case .gallery(.detailSearch):
+                effects.append(.send(.path(.element(
+                    id: id, action: .gallery(.detailSearch(.contentFilter(tagAction)))
+                ))))
+            case .history, .gallery, .none:
+                break
+            }
+        }
+        if let sheet = state.sheet {
+            switch sheet.root {
+            case .frontPage:
+                effects.append(.send(.sheet(.presented(.root(.frontPage(.contentFilter(tagAction)))))))
+            case .popular:
+                effects.append(.send(.sheet(.presented(.root(.popular(.contentFilter(tagAction)))))))
+            case .toplists:
+                effects.append(.send(.sheet(.presented(.root(.toplists(.contentFilter(tagAction)))))))
+            case .watched:
+                effects.append(.send(.sheet(.presented(.root(.watched(.contentFilter(tagAction)))))))
+            case .history, .gallery:
+                break
+            }
+        }
+        return effects
     }
 }

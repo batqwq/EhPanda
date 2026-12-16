@@ -32,7 +32,8 @@ public struct SearchGalleriesRequest: Request {
                 GalleriesResult(
                     pageNumber: Parser.parsePageNum(doc: $0),
                     dateSeekNavigation: Parser.parseDateSeekNavigation(doc: $0, host: host.url),
-                    galleries: galleries
+                    galleries: galleries,
+                    isMinimalDisplayMode: Parser.parseIsMinimalDisplayMode(doc: $0)
                 )
             }
         } catch {
@@ -72,7 +73,8 @@ public struct MoreSearchGalleriesRequest: Request {
                 GalleriesResult(
                     pageNumber: Parser.parsePageNum(doc: $0),
                     dateSeekNavigation: Parser.parseDateSeekNavigation(doc: $0, host: host.url),
-                    galleries: galleries
+                    galleries: galleries,
+                    isMinimalDisplayMode: Parser.parseIsMinimalDisplayMode(doc: $0)
                 )
             }
         } catch {
@@ -104,7 +106,8 @@ public struct DateSeekGalleriesRequest: Request {
                 GalleriesResult(
                     pageNumber: Parser.parsePageNum(doc: $0),
                     dateSeekNavigation: Parser.parseDateSeekNavigation(doc: $0, host: host.url),
-                    galleries: galleries
+                    galleries: galleries,
+                    isMinimalDisplayMode: Parser.parseIsMinimalDisplayMode(doc: $0)
                 )
             }
         } catch {
@@ -137,7 +140,8 @@ public struct FrontPageGalleriesRequest: Request {
                 GalleriesResult(
                     pageNumber: Parser.parsePageNum(doc: $0),
                     dateSeekNavigation: Parser.parseDateSeekNavigation(doc: $0, host: host.url),
-                    galleries: galleries
+                    galleries: galleries,
+                    isMinimalDisplayMode: Parser.parseIsMinimalDisplayMode(doc: $0)
                 )
             }
         } catch {
@@ -174,7 +178,8 @@ public struct MoreFrontPageGalleriesRequest: Request {
                 GalleriesResult(
                     pageNumber: Parser.parsePageNum(doc: $0),
                     dateSeekNavigation: Parser.parseDateSeekNavigation(doc: $0, host: host.url),
-                    galleries: galleries
+                    galleries: galleries,
+                    isMinimalDisplayMode: Parser.parseIsMinimalDisplayMode(doc: $0)
                 )
             }
         } catch {
@@ -237,7 +242,8 @@ public struct WatchedGalleriesRequest: Request {
                 GalleriesResult(
                     pageNumber: Parser.parsePageNum(doc: $0),
                     dateSeekNavigation: Parser.parseDateSeekNavigation(doc: $0, host: host.url),
-                    galleries: galleries
+                    galleries: galleries,
+                    isMinimalDisplayMode: Parser.parseIsMinimalDisplayMode(doc: $0)
                 )
             }
         } catch {
@@ -282,7 +288,8 @@ public struct MoreWatchedGalleriesRequest: Request {
                 GalleriesResult(
                     pageNumber: Parser.parsePageNum(doc: $0),
                     dateSeekNavigation: Parser.parseDateSeekNavigation(doc: $0, host: host.url),
-                    galleries: galleries
+                    galleries: galleries,
+                    isMinimalDisplayMode: Parser.parseIsMinimalDisplayMode(doc: $0)
                 )
             }
         } catch {
@@ -327,7 +334,8 @@ public struct FavoritesGalleriesRequest: Request {
                     pageNumber: Parser.parsePageNum(doc: $0),
                     dateSeekNavigation: Parser.parseDateSeekNavigation(doc: $0, host: host.url),
                     sortOrder: Parser.parseFavoritesSortOrder(doc: $0),
-                    galleries: galleries
+                    galleries: galleries,
+                    isMinimalDisplayMode: Parser.parseIsMinimalDisplayMode(doc: $0)
                 )
             }
         } catch {
@@ -373,7 +381,8 @@ public struct MoreFavoritesGalleriesRequest: Request {
                     pageNumber: Parser.parsePageNum(doc: $0),
                     dateSeekNavigation: Parser.parseDateSeekNavigation(doc: $0, host: host.url),
                     sortOrder: Parser.parseFavoritesSortOrder(doc: $0),
-                    galleries: galleries
+                    galleries: galleries,
+                    isMinimalDisplayMode: Parser.parseIsMinimalDisplayMode(doc: $0)
                 )
             }
         } catch {

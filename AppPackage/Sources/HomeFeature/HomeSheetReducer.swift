@@ -88,6 +88,27 @@ public struct HomeSheetReducer {
                 state.gallery = .init(detail: .init(gallery: gallery))
                 return .merge(.send(.gallery(.presented(.onPresented))), detailOpened(gallery))
 
+            case let .root(.gallery(.path(.element(
+                     id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags)))
+                 )))),
+                 let .gallery(.presented(.detail(.delegate(.didUpdateGalleryTags(gid, tags))))),
+                 let .gallery(.presented(.path(.element(
+                     id: _, action: .detail(.delegate(.didUpdateGalleryTags(gid, tags)))
+                 )))):
+                guard !tags.isEmpty else { return .none }
+                switch state.root {
+                case .frontPage:
+                    return .send(.root(.frontPage(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))))
+                case .popular:
+                    return .send(.root(.popular(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))))
+                case .toplists:
+                    return .send(.root(.toplists(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))))
+                case .watched:
+                    return .send(.root(.watched(.contentFilter(.cacheDetailTags(gid: gid, tags: tags)))))
+                case .history, .gallery:
+                    return .none
+                }
+
             case .binding, .root, .gallery:
                 return .none
             }

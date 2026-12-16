@@ -93,6 +93,9 @@ extension ReadingReducer {
                 let haptics = Effect<Action>.run(operation: { _ in
                     await hapticsClient.generateFeedback(.light)
                 })
+                let releaseScanPriority = Effect<Action>.run(operation: { _ in
+                    await classificationClient.setReaderActive(false)
+                })
                 // One end-of-session signal rather than a start/end pair: a start without a matching
                 // end is unanalyzable, the vendor bills per signal, and this synchronous teardown seam
                 // is the one place both the visited-page count and the elapsed time are still known.
@@ -100,12 +103,15 @@ extension ReadingReducer {
                 // pair, which transmits an exact rounded second count that D-08 forbids.
                 // A reader torn down without ever being presented has no start instant and emits
                 // nothing, rather than reporting a zero-duration session that never happened.
-                guard let sessionStartDate = state.sessionStartDate else { return haptics }
+                guard let sessionStartDate = state.sessionStartDate else {
+                    return .merge(haptics, releaseScanPriority)
+                }
                 let elapsed = date.now.timeIntervalSince(sessionStartDate)
                 let pagesRead = CountBucket(count: state.visitedPages.count)
                 let duration = DurationBucket(seconds: elapsed)
                 return .merge(
                     haptics,
+                    releaseScanPriority,
                     .run(operation: { _ in
                         analyticsClient.send(.readingSessionEnded(pagesRead: pagesRead, duration: duration))
                     })
@@ -134,6 +140,7 @@ extension ReadingReducer {
                 let page = state.position.displayedPage
                 let prefetchLimit = state.setting.prefetchLimit
                 return .merge(
+                    .run(operation: { _ in await classificationClient.setReaderActive(true) }),
                     .send(.observeDownloads(gid)),
                     .send(.loadLocalPageURLs(gid)),
                     .send(.fetchImageURLs(page)),

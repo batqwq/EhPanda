@@ -48,6 +48,12 @@ extension DetailReducer {
                     }
                     state.userRating = Int(response.galleryDetail.userRating * 2)
                     state.applyFavoriteState(from: response.galleryDetail)
+                    if !response.galleryState.tags.isEmpty {
+                        effects.append(.send(.delegate(.didUpdateGalleryTags(
+                            gid: state.gallery.id,
+                            tags: response.galleryState.tags
+                        ))))
+                    }
                     if shouldRequestVersionMetadata(state: state) {
                         effects.append(.send(.fetchVersionMetadataIfNeeded))
                     }

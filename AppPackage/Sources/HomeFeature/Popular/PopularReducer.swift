@@ -1,6 +1,7 @@
 import AnalyticsClient
 public import AppModels
 import AppTools
+public import ClassificationClient
 public import ComposableArchitecture
 public import DetailFeature
 public import FiltersFeature
@@ -20,24 +21,38 @@ public struct PopularReducer: Sendable {
     }
 
     private enum CancelID {
-        case fetchGalleries
+        case fetchGalleries, fullColorScan
     }
 
     @ObservableState
     public struct State: Equatable {
         @SharedReader(.globalFilter) public var globalFilter: Filter
         @SharedReader(.tagTranslator) public var tagTranslator: TagTranslator
-        @SharedReader(.setting) public var setting: Setting
+        @Shared(.setting) public var setting: Setting
         public var reading = GalleryReadingReducer.State()
         @Presents public var destination: Destination.State?
         public var keyword = ""
 
-        var filteredGalleries: [Gallery] {
+        var titleMatchedGalleries: [Gallery] {
             guard !keyword.isEmpty else { return galleries }
             return galleries.filter({ $0.titleMatches(keyword) })
         }
+
+        var contentFilterEvaluation: ContentFilterEvaluationResult {
+            contentFilter.evaluate(
+                galleries: galleries,
+                keyword: keyword,
+                setting: setting,
+                inFavorites: false
+            )
+        }
+
+        var filteredGalleries: [Gallery] {
+            contentFilterEvaluation.visibleGalleries
+        }
         public var galleries = [Gallery]()
         public var loadingState: LoadingState = .idle
+        public var contentFilter = ContentFilterListState()
 
         public init() {}
     }
@@ -49,12 +64,15 @@ public struct PopularReducer: Sendable {
         case reading(GalleryReadingReducer.Action)
         case filtersButtonTapped
         case destination(PresentationAction<Destination.Action>)
+        case contentFilter(ContentFilterAction)
 
         case fetchGalleries
         case fetchGalleriesDone(Result<[Gallery], AppError>)
     }
 
     @Dependency(\.analyticsClient) private var analyticsClient
+    @Dependency(\.classificationClient) private var classificationClient
+    @Dependency(\.continuousClock) private var clock
     @Dependency(\.galleryClient) private var galleryClient
     @Dependency(\.hapticsClient) private var hapticsClient
 
@@ -119,11 +137,42 @@ public struct PopularReducer: Sendable {
                         return .none
                     }
                     state.galleries = galleries
-                    return .none
+                    guard state.setting.hasActiveContentFilters else { return .none }
+                    return ContentFilterListEffectHelper.refreshClassification(
+                        rawGalleries: galleries,
+                        state: &state.contentFilter,
+                        setting: state.setting,
+                        inFavorites: false,
+                        cancelID: CancelID.fullColorScan,
+                        classificationClient: classificationClient,
+                        clock: clock,
+                        embed: Action.contentFilter
+                    )
                 case .failure(let error):
                     state.loadingState = .failed(error)
                 }
                 return .none
+
+            case .contentFilter(let action):
+                return ContentFilterListEffectHelper.reduce(
+                    action,
+                    rawGalleries: state.galleries,
+                    state: &state.contentFilter,
+                    setting: state.setting,
+                    inFavorites: false,
+                    cancelID: CancelID.fullColorScan,
+                    classificationClient: classificationClient,
+                    clock: clock,
+                    onDisableFilters: {
+                        state.$setting.withLock {
+                            $0.gayMode = .off
+                            $0.fullColorOnly = false
+                        }
+                    },
+                    onContinueSearch: { .none },
+                    onAutoPaginateIfNeeded: { .none },
+                    embed: Action.contentFilter
+                )
             }
         }
         .haptics(

@@ -1,5 +1,6 @@
 import ApplicationClient
 public import AppModels
+import ClassificationClient
 public import ComposableArchitecture
 import CookieClient
 import DFClient
@@ -121,6 +122,7 @@ public struct SettingReducer: Sendable {
     }
 
     @Dependency(\.applicationClient) var applicationClient
+    @Dependency(\.classificationClient) var classificationClient
     @Dependency(\.libraryClient) var libraryClient
     @Dependency(\.cookieClient) var cookieClient
     @Dependency(\.fileClient) var fileClient

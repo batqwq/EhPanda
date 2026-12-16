@@ -33,10 +33,30 @@ struct ToplistsView: View {
             readAction: { store.send(.reading(.open($0))) },
             translateAction: {
                 store.tagTranslator.lookup(word: $0, returnOriginal: !store.setting.translateTags)
-            }
+            },
+            contentFilter: GalleryContentFilterPresentation(
+                listState: store.contentFilter,
+                rawGalleries: store.titleMatchedGalleries,
+                evaluation: store.contentFilterEvaluation,
+                setting: store.setting,
+                inFavorites: false,
+                canContinuePagination: store.pageNumber?.hasNextPage() == true
+            ),
+            contentFilterActions: GalleryContentFilterActions(
+                toggleUnknown: { store.send(.contentFilter(.toggleUnknown)) },
+                continueSearch: { store.send(.contentFilter(.continueSearch)) },
+                resumeScan: { store.send(.contentFilter(.resumeScan)) },
+                disableFilters: { store.send(.contentFilter(.disableFilters)) }
+            )
         )
         .galleryReading(store.scope(\.reading, action: \.reading))
         .searchable(text: $store.keyword, placement: .navigationBarDrawer, prompt: .filter)
+        .onChange(of: store.setting.contentFilterSignature) { _, _ in
+            store.send(.contentFilter(.settingsChanged))
+        }
+        .onChange(of: store.setting.galleryHost) { _, _ in
+            store.send(.contentFilter(.hostChanged))
+        }
         .appAlert($store.scope(\.$alert, action: \.alert), text: $store.jumpPageIndex)
         .toolbar(content: toolbar)
         .navigationTitle(navigationTitle)
@@ -44,6 +64,7 @@ struct ToplistsView: View {
 
     private func toolbar() -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            GalleryContentFilterMenu(scope: .toplists)
             GalleryLayoutPicker(scope: .toplists)
             Menu {
                 Picker(selection: $store.type.sending(\.setToplistsType)) {

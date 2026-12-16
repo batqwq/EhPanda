@@ -85,6 +85,7 @@ enum Module: String {
     case applicationClient = "ApplicationClient"
     case automationIdentifiers = "AutomationIdentifiers"
     case backgroundProcessingClient = "BackgroundProcessingClient"
+    case classificationClient = "ClassificationClient"
     case clipboardClient = "ClipboardClient"
     case cookieClient = "CookieClient"
     case crashReporting = "CrashReporting"
@@ -155,6 +156,7 @@ enum Module: String {
     case quickSearchFeatureTests = "QuickSearchFeatureTests"
     case searchFeatureTests = "SearchFeatureTests"
     case favoritesFeatureTests = "FavoritesFeatureTests"
+    case classificationClientTests = "ClassificationClientTests"
     case liveCheckTests = "LiveCheckTests"
     case crashReportingTests = "CrashReportingTests"
 }
@@ -395,6 +397,18 @@ let targets: [PackageDescription.Target] = [
         dependencies: [
             .module(.osLogExt),
             .targetDependency(.composableArchitecture)
+        ]
+    ),
+    .target(
+        module: .classificationClient,
+        dependencies: [
+            .module(.appModels),
+            .module(.appTools),
+            .module(.networkingFeature),
+            .module(.parserFeature),
+            .targetDependency(.composableArchitecture),
+            .targetDependency(.kanna),
+            .targetDependency(.kingfisher)
         ]
     ),
     .target(
@@ -706,6 +720,7 @@ let targets: [PackageDescription.Target] = [
             .module(.appModels),
             .module(.appTools),
             .module(.automationIdentifiers),
+            .module(.classificationClient),
             .module(.cookieClient),
             .module(.dateSeekFeature),
             .module(.detailFeature),
@@ -733,6 +748,7 @@ let targets: [PackageDescription.Target] = [
             .module(.appTools),
             .module(.applicationClient),
             .module(.automationIdentifiers),
+            .module(.classificationClient),
             .module(.clipboardClient),
             .module(.cookieClient),
             .module(.detailFeature),
@@ -763,6 +779,7 @@ let targets: [PackageDescription.Target] = [
             .module(.appModels),
             .module(.appTools),
             .module(.automationIdentifiers),
+            .module(.classificationClient),
             .module(.dateSeekFeature),
             .module(.detailFeature),
             .module(.downloadClient),
@@ -791,6 +808,7 @@ let targets: [PackageDescription.Target] = [
             .module(.appModels),
             .module(.appTools),
             .module(.automationIdentifiers),
+            .module(.classificationClient),
             .module(.cookieClient),
             .module(.dateSeekFeature),
             .module(.detailFeature),
@@ -825,6 +843,7 @@ let targets: [PackageDescription.Target] = [
             .module(.appTools),
             .module(.applicationClient),
             .module(.automationIdentifiers),
+            .module(.classificationClient),
             .module(.clipboardClient),
             .module(.cookieClient),
             .module(.downloadClient),
@@ -858,6 +877,7 @@ let targets: [PackageDescription.Target] = [
             .module(.appModels),
             .module(.appTools),
             .module(.automationIdentifiers),
+            .module(.classificationClient),
             .module(.clipboardClient),
             .module(.cookieClient),
             .module(.downloadClient),
@@ -987,6 +1007,7 @@ let targets: [PackageDescription.Target] = [
         module: .homeFeatureTests,
         dependencies: [
             .module(.analyticsClient),
+            .module(.classificationClient),
             .module(.homeFeature),
             .module(.appComponents),
             .module(.appModels),
@@ -1069,6 +1090,7 @@ let targets: [PackageDescription.Target] = [
             .module(.analyticsClient),
             .module(.applicationClient),
             .module(.appModels),
+            .module(.classificationClient),
             .module(.cookieClient),
             .module(.detailFeature),
             .module(.fileClient),
@@ -1249,6 +1271,7 @@ let targets: [PackageDescription.Target] = [
         dependencies: [
             .module(.analyticsClient),
             .module(.appModels),
+            .module(.classificationClient),
             // For building a GalleriesResult fixture: the success arm of the performed-search
             // signal buckets `response.galleries.count`, and the response type lives there.
             .module(.networkingFeature),
@@ -1268,6 +1291,7 @@ let targets: [PackageDescription.Target] = [
             .module(.analyticsClient),
             .module(.appLaunchAutomationClient),
             .module(.appModels),
+            .module(.classificationClient),
             .module(.detailFeature),
             .module(.favoritesFeature),
             .module(.readingFeature),
@@ -1276,7 +1300,19 @@ let targets: [PackageDescription.Target] = [
             .module(.downloadClient),
             .module(.galleryClient),
             .module(.hapticsClient),
-            .module(.testingSupport)
+            .module(.testingSupport),
+            .targetDependency(.sharing)
+        ]
+    ),
+    .testTarget(
+        module: .classificationClientTests,
+        dependencies: [
+            .module(.appModels),
+            .module(.appTools),
+            .module(.classificationClient),
+            .module(.networkingFeature),
+            .module(.parserFeature),
+            .targetDependency(.composableArchitecture)
         ]
     ),
     .liveCheckTestTarget(
