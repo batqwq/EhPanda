@@ -32,6 +32,15 @@ jobs:
           -skipPackagePluginValidation
           -scheme ${{ env.SCHEME_NAME }}
           -testPlan FeatureTests
+          -only-testing:AppModelsTests
+          -only-testing:AppToolsTests
+          -only-testing:ClassificationClientTests
+          -only-testing:ParserFeatureTests
+          -only-testing:HomeFeatureTests
+          -only-testing:SearchFeatureTests
+          -only-testing:FavoritesFeatureTests
+          -only-testing:SettingFeatureTests
+          -only-testing:ImageClientTests
           -destination 'platform=iOS Simulator,name=iPhone Air,OS=27.0'
           -derivedDataPath '${{ runner.temp }}/DerivedData'
           -onlyUsePackageVersionsFromResolvedFile
