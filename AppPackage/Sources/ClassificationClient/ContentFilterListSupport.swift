@@ -17,82 +17,123 @@ public enum ContentFilterAction: Equatable, Sendable {
     case fullColorScanDone(generation: Int, result: ClassificationBatchResult)
 }
 
-public enum ContentFilterListEffectHelper {
-    public static func refreshClassification<Action, ID: Hashable & Sendable>(
-        rawGalleries: [Gallery],
-        state: inout ContentFilterListState,
-        setting: Setting,
-        inFavorites: Bool,
-        bypassDwell: Bool = false,
-        bypassBudget: Bool = false,
-        cancelID: ID,
+public struct ContentFilterContext: Sendable {
+    public let rawGalleries: [Gallery]
+    public let setting: Setting
+    public let inFavorites: Bool
+
+    public init(rawGalleries: [Gallery], setting: Setting, inFavorites: Bool) {
+        self.rawGalleries = rawGalleries
+        self.setting = setting
+        self.inFavorites = inFavorites
+    }
+}
+
+public struct ContentFilterRuntime<Action, CancelID: Hashable & Sendable>: Sendable {
+    public let cancelID: CancelID
+    public let classificationClient: ClassificationClient
+    public let clock: any Clock<Duration>
+    public let embed: @Sendable (ContentFilterAction) -> Action
+
+    public init(
+        cancelID: CancelID,
         classificationClient: ClassificationClient,
         clock: any Clock<Duration>,
         embed: @escaping @Sendable (ContentFilterAction) -> Action
+    ) {
+        self.cancelID = cancelID
+        self.classificationClient = classificationClient
+        self.clock = clock
+        self.embed = embed
+    }
+}
+
+public struct ContentFilterCallbacks<Action> {
+    public let onDisableFilters: () -> Void
+    public let onContinueSearch: () -> Effect<Action>
+    public let onAutoPaginateIfNeeded: () -> Effect<Action>
+
+    public init(
+        onDisableFilters: @escaping () -> Void,
+        onContinueSearch: @escaping () -> Effect<Action>,
+        onAutoPaginateIfNeeded: @escaping () -> Effect<Action>
+    ) {
+        self.onDisableFilters = onDisableFilters
+        self.onContinueSearch = onContinueSearch
+        self.onAutoPaginateIfNeeded = onAutoPaginateIfNeeded
+    }
+}
+
+public enum ContentFilterScanMode: Equatable, Sendable {
+    case automatic
+    case manualResume
+}
+
+public enum ContentFilterListEffectHelper {
+    public static func refreshClassification<Action, ID: Hashable & Sendable>(
+        context: ContentFilterContext,
+        state: inout ContentFilterListState,
+        runtime: ContentFilterRuntime<Action, ID>,
+        scanMode: ContentFilterScanMode = .automatic
     ) -> Effect<Action> {
         state.scanGeneration += 1
         let generation = state.scanGeneration
         state.fullColorScanStatus = .idle
 
-        guard setting.contentFiltersActive(inFavorites: inFavorites),
-              setting.fullColorOnly,
-              !rawGalleries.isEmpty
+        guard context.setting.contentFiltersActive(inFavorites: context.inFavorites),
+              context.setting.fullColorOnly,
+              !context.rawGalleries.isEmpty
         else {
-            return .cancel(id: cancelID)
+            return .cancel(id: runtime.cancelID)
         }
 
-        let host = setting.galleryHost
-        let gids = rawGalleries.map(\.gid)
+        let host = context.setting.galleryHost
+        let gids = context.rawGalleries.map(\.gid)
         let loadCacheEffect: Effect<Action> = .run { send in
-            let cached = await classificationClient.cachedRecords(host, gids)
-            await send(embed(.loadCachedRecordsDone(cached)))
+            let cached = await runtime.classificationClient.cachedRecords(host, gids)
+            await send(runtime.embed(.loadCachedRecordsDone(cached)))
         }
 
         let candidates = ContentFilterEngine.fullColorScanCandidates(
-            from: rawGalleries,
-            setting: setting,
-            inFavorites: inFavorites,
+            from: context.rawGalleries,
+            setting: context.setting,
+            inFavorites: context.inFavorites,
             cachedDetailTags: state.cachedDetailTags,
             classificationRecords: state.classificationRecords
         )
         guard !candidates.isEmpty else {
-            return .merge(.cancel(id: cancelID), loadCacheEffect)
+            return .merge(.cancel(id: runtime.cancelID), loadCacheEffect)
         }
 
         let detailTags = state.cachedDetailTags
-        let wifiOnly = setting.fullColorAutoScanOnWiFiOnly
+        let wifiOnly = context.setting.fullColorAutoScanOnWiFiOnly
+        let bypassDwell = scanMode == .manualResume
+        let bypassBudget = scanMode == .manualResume
         let scanEffect: Effect<Action> = .run { send in
             if !bypassDwell {
-                try await clock.sleep(for: .milliseconds(400))
+                try await runtime.clock.sleep(for: .milliseconds(400))
             }
-            await send(embed(.fullColorScanBegan(generation: generation, candidateCount: candidates.count)))
-            let result = await classificationClient.classifyFullColor(
+            await send(runtime.embed(.fullColorScanBegan(generation: generation, candidateCount: candidates.count)))
+            let result = await runtime.classificationClient.classifyFullColor(
                 candidates,
                 detailTags,
                 host,
                 wifiOnly,
                 bypassBudget
             )
-            await send(embed(.fullColorScanDone(generation: generation, result: result)))
+            await send(runtime.embed(.fullColorScanDone(generation: generation, result: result)))
         }
-        .cancellable(id: cancelID, cancelInFlight: true)
+        .cancellable(id: runtime.cancelID, cancelInFlight: true)
 
         return .merge(loadCacheEffect, scanEffect)
     }
 
     public static func reduce<Action, ID: Hashable & Sendable>(
         _ action: ContentFilterAction,
-        rawGalleries: [Gallery],
+        context: ContentFilterContext,
         state: inout ContentFilterListState,
-        setting: Setting,
-        inFavorites: Bool,
-        cancelID: ID,
-        classificationClient: ClassificationClient,
-        clock: any Clock<Duration>,
-        onDisableFilters: () -> Void,
-        onContinueSearch: () -> Effect<Action>,
-        onAutoPaginateIfNeeded: () -> Effect<Action>,
-        embed: @escaping @Sendable (ContentFilterAction) -> Action
+        runtime: ContentFilterRuntime<Action, ID>,
+        callbacks: ContentFilterCallbacks<Action>
     ) -> Effect<Action> {
         switch action {
         case .toggleUnknown:
@@ -100,71 +141,50 @@ public enum ContentFilterListEffectHelper {
             return .none
 
         case .continueSearch:
-            return onContinueSearch()
+            return callbacks.onContinueSearch()
 
         case .resumeScan:
             return refreshClassification(
-                rawGalleries: rawGalleries,
+                context: context,
                 state: &state,
-                setting: setting,
-                inFavorites: inFavorites,
-                bypassDwell: true,
-                bypassBudget: true,
-                cancelID: cancelID,
-                classificationClient: classificationClient,
-                clock: clock,
-                embed: embed
+                runtime: runtime,
+                scanMode: .manualResume
             )
 
         case .disableFilters:
             state.scanGeneration += 1
             state.fullColorScanStatus = .idle
             state.showsUnknownGalleries = false
-            onDisableFilters()
-            return .cancel(id: cancelID)
+            callbacks.onDisableFilters()
+            return .cancel(id: runtime.cancelID)
 
         case .settingsChanged:
             state.autoPagedThisCycle = false
-            if !setting.contentFiltersActive(inFavorites: inFavorites) {
+            if !context.setting.contentFiltersActive(inFavorites: context.inFavorites) {
                 state.showsUnknownGalleries = false
             }
             return refreshClassification(
-                rawGalleries: rawGalleries,
+                context: context,
                 state: &state,
-                setting: setting,
-                inFavorites: inFavorites,
-                cancelID: cancelID,
-                classificationClient: classificationClient,
-                clock: clock,
-                embed: embed
+                runtime: runtime
             )
 
         case .hostChanged:
             state.classificationRecords.removeAll()
             state.autoPagedThisCycle = false
             return refreshClassification(
-                rawGalleries: rawGalleries,
+                context: context,
                 state: &state,
-                setting: setting,
-                inFavorites: inFavorites,
-                cancelID: cancelID,
-                classificationClient: classificationClient,
-                clock: clock,
-                embed: embed
+                runtime: runtime
             )
 
         case let .cacheDetailTags(gid, tags):
             guard !tags.isEmpty, state.cachedDetailTags[gid] != tags else { return .none }
             state.cachedDetailTags[gid] = tags
             return refreshClassification(
-                rawGalleries: rawGalleries,
+                context: context,
                 state: &state,
-                setting: setting,
-                inFavorites: inFavorites,
-                cancelID: cancelID,
-                classificationClient: classificationClient,
-                clock: clock,
-                embed: embed
+                runtime: runtime
             )
 
         case .setMinimalDisplayMode(let isMinimal):
@@ -185,7 +205,7 @@ public enum ContentFilterListEffectHelper {
             guard generation == state.scanGeneration else { return .none }
             state.classificationRecords.merge(result.records, uniquingKeysWith: { _, latest in latest })
             state.fullColorScanStatus = result.scanStatus
-            return onAutoPaginateIfNeeded()
+            return callbacks.onAutoPaginateIfNeeded()
         }
     }
 

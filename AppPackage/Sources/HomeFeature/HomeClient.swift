@@ -92,7 +92,7 @@ extension HomeClient {
         if setting.hasActiveContentFilters {
             let gayEligible: [Gallery] = if setting.gayMode.isActive {
                 galleries.filter({
-                    GayModeClassifier.classify(tags: $0.tags, mode: setting.gayMode).isPassed
+                    GayModeClassifier.classify(tags: $0.tags, mode: setting.gayMode) == .passed
                 })
             } else {
                 galleries

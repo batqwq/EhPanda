@@ -12,13 +12,6 @@ public enum GayModeVerdict: Codable, Equatable, Hashable, Sendable {
     case excluded
     case unknown(GayModeUnknownReason)
 
-    public var isPassed: Bool {
-        if case .passed = self {
-            return true
-        }
-        return false
-    }
-
     public var unknownReason: ContentUnknownReason? {
         switch self {
         case .passed, .excluded:

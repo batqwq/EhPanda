@@ -109,9 +109,19 @@ public enum FullColorPixelDetector {
         return cgImage.cropping(to: croppedRect)
     }
 
-    private static func rasterizeSRGB(
-        _ cgImage: CGImage
-    ) -> (bytes: [UInt8], width: Int, height: Int)? {
+    private struct RasterizedImage {
+        let bytes: [UInt8]
+        let width: Int
+        let height: Int
+    }
+
+    private struct LabColor {
+        let lightness: Double
+        let axisA: Double
+        let axisB: Double
+    }
+
+    private static func rasterizeSRGB(_ cgImage: CGImage) -> RasterizedImage? {
         let sourceWidth = cgImage.width
         let sourceHeight = cgImage.height
         guard sourceWidth > 0, sourceHeight > 0 else { return nil }
@@ -146,7 +156,7 @@ public enum FullColorPixelDetector {
             return true
         }
         guard drawn else { return nil }
-        return (bytes: bytes, width: targetWidth, height: targetHeight)
+        return RasterizedImage(bytes: bytes, width: targetWidth, height: targetHeight)
     }
 
     private static func evaluatePixels(
@@ -160,10 +170,10 @@ public enum FullColorPixelDetector {
             return nil
         }
 
-        var labValues = [(l: Double, a: Double, b: Double)]()
+        var labValues = [LabColor]()
         labValues.reserveCapacity(totalPixels)
 
-        var brightSamples = [(a: Double, b: Double)]()
+        var brightSamples = [(axisA: Double, axisB: Double)]()
         brightSamples.reserveCapacity(totalPixels / 4)
 
         var opaqueCount = 0
@@ -180,21 +190,21 @@ public enum FullColorPixelDetector {
                 let alphaByte = ptr.load(fromByteOffset: byteOffset + 3, as: UInt8.self)
                 byteOffset += 4
 
-                let lab: (l: Double, a: Double, b: Double)
+                let lab: LabColor
                 if alphaByte > 16 {
                     opaqueCount += 1
                     let alpha = Double(alphaByte) / 255.0
-                    let r = min(1.0, (Double(redByte) / 255.0) / alpha)
-                    let g = min(1.0, (Double(greenByte) / 255.0) / alpha)
-                    let b = min(1.0, (Double(blueByte) / 255.0) / alpha)
-                    lab = srgbToLab(r: r, g: g, b: b)
-                    sumA += lab.a
-                    sumB += lab.b
-                    if lab.l >= 65.0 {
-                        brightSamples.append((a: lab.a, b: lab.b))
+                    let red = min(1.0, (Double(redByte) / 255.0) / alpha)
+                    let green = min(1.0, (Double(greenByte) / 255.0) / alpha)
+                    let blue = min(1.0, (Double(blueByte) / 255.0) / alpha)
+                    lab = srgbToLab(red: red, green: green, blue: blue)
+                    sumA += lab.axisA
+                    sumB += lab.axisB
+                    if lab.lightness >= 65.0 {
+                        brightSamples.append((axisA: lab.axisA, axisB: lab.axisB))
                     }
                 } else {
-                    lab = (l: 100.0, a: 0.0, b: 0.0)
+                    lab = LabColor(lightness: 100.0, axisA: 0.0, axisB: 0.0)
                 }
                 labValues.append(lab)
             }
@@ -228,9 +238,9 @@ public enum FullColorPixelDetector {
             let gridRow = min(3, (yCoord * 4) / height)
             let cellIndex = gridRow * 4 + gridCol
 
-            let absoluteChroma = hypot(lab.a, lab.b)
-            let relA = lab.a - referenceTint.a
-            let relB = lab.b - referenceTint.b
+            let absoluteChroma = hypot(lab.axisA, lab.axisB)
+            let relA = lab.axisA - referenceTint.axisA
+            let relB = lab.axisB - referenceTint.axisB
             let relativeChroma = hypot(relA, relB)
 
             chromaSum += relativeChroma
@@ -287,35 +297,35 @@ public enum FullColorPixelDetector {
     }
 
     private static func estimatePaperTint(
-        brightSamples: [(a: Double, b: Double)],
+        brightSamples: [(axisA: Double, axisB: Double)],
         totalOpaqueCount: Int
-    ) -> (a: Double, b: Double) {
+    ) -> (axisA: Double, axisB: Double) {
         guard brightSamples.count >= max(16, totalOpaqueCount / 6) else {
-            return (a: 0, b: 0)
+            return (axisA: 0, axisB: 0)
         }
-        let sortedA = brightSamples.map(\.a).sorted()
-        let sortedB = brightSamples.map(\.b).sorted()
+        let sortedA = brightSamples.map(\.axisA).sorted()
+        let sortedB = brightSamples.map(\.axisB).sorted()
         let midIndex = sortedA.count / 2
         let medA = sortedA.dropFirst(midIndex).first ?? 0
         let medB = sortedB.dropFirst(midIndex).first ?? 0
         let medChroma = hypot(medA, medB)
         guard medChroma <= 30.0 else {
-            return (a: 0, b: 0)
+            return (axisA: 0, axisB: 0)
         }
 
         // Only subtract paper tint if bright background pixels cluster around a consistent tint.
         var deviationSum = 0.0
         for sample in brightSamples {
-            deviationSum += hypot(sample.a - medA, sample.b - medB)
+            deviationSum += hypot(sample.axisA - medA, sample.axisB - medB)
         }
         let meanDeviation = deviationSum / Double(brightSamples.count)
         guard meanDeviation <= 12.0 else {
-            return (a: 0, b: 0)
+            return (axisA: 0, axisB: 0)
         }
-        return (a: medA, b: medB)
+        return (axisA: medA, axisB: medB)
     }
 
-    private static func srgbToLab(r: Double, g: Double, b: Double) -> (l: Double, a: Double, b: Double) {
+    private static func srgbToLab(red: Double, green: Double, blue: Double) -> LabColor {
         func linearize(_ channel: Double) -> Double {
             if channel <= 0.04045 {
                 return channel / 12.92
@@ -323,14 +333,14 @@ public enum FullColorPixelDetector {
             return pow((channel + 0.055) / 1.055, 2.4)
         }
 
-        let rl = linearize(r)
-        let gl = linearize(g)
-        let bl = linearize(b)
+        let linearRed = linearize(red)
+        let linearGreen = linearize(green)
+        let linearBlue = linearize(blue)
 
         // sRGB D65 -> XYZ (normalized by D65 white point)
-        let x = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047
-        let y = (0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl) / 1.00000
-        let z = (0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883
+        let xyzX = (0.4124564 * linearRed + 0.3575761 * linearGreen + 0.1804375 * linearBlue) / 0.95047
+        let xyzY = (0.2126729 * linearRed + 0.7151522 * linearGreen + 0.0721750 * linearBlue) / 1.00000
+        let xyzZ = (0.0193339 * linearRed + 0.1191920 * linearGreen + 0.9503041 * linearBlue) / 1.08883
 
         func labTransform(_ value: Double) -> Double {
             let threshold = 216.0 / 24389.0
@@ -340,13 +350,13 @@ public enum FullColorPixelDetector {
             return (841.0 / 108.0) * value + (4.0 / 29.0)
         }
 
-        let fx = labTransform(x)
-        let fy = labTransform(y)
-        let fz = labTransform(z)
+        let labX = labTransform(xyzX)
+        let labY = labTransform(xyzY)
+        let labZ = labTransform(xyzZ)
 
-        let lightness = max(0.0, 116.0 * fy - 16.0)
-        let aStar = 500.0 * (fx - fy)
-        let bStar = 200.0 * (fy - fz)
-        return (l: lightness, a: aStar, b: bStar)
+        let lightness = max(0.0, 116.0 * labY - 16.0)
+        let axisA = 500.0 * (labX - labY)
+        let axisB = 200.0 * (labY - labZ)
+        return LabColor(lightness: lightness, axisA: axisA, axisB: axisB)
     }
 }

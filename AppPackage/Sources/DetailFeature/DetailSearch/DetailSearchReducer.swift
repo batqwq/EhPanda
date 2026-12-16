@@ -119,22 +119,28 @@ public struct DetailSearchReducer: Sendable {
             case .contentFilter(let filterAction):
                 return ContentFilterListEffectHelper.reduce(
                     filterAction,
-                    rawGalleries: state.galleries,
+                    context: ContentFilterContext(
+                        rawGalleries: state.galleries,
+                        setting: state.setting,
+                        inFavorites: false
+                    ),
                     state: &state.contentFilter,
-                    setting: state.setting,
-                    inFavorites: false,
-                    cancelID: CancelID.fullColorScan,
-                    classificationClient: classificationClient,
-                    clock: clock,
-                    onDisableFilters: {
-                        state.$setting.withLock {
-                            $0.gayMode = .off
-                            $0.fullColorOnly = false
-                        }
-                    },
-                    onContinueSearch: { .send(.fetchMoreGalleries) },
-                    onAutoPaginateIfNeeded: { autoPaginationEffectIfNeeded(&state) },
-                    embed: Action.contentFilter
+                    runtime: ContentFilterRuntime(
+                        cancelID: CancelID.fullColorScan,
+                        classificationClient: classificationClient,
+                        clock: clock,
+                        embed: Action.contentFilter
+                    ),
+                    callbacks: ContentFilterCallbacks(
+                        onDisableFilters: {
+                            state.$setting.withLock {
+                                $0.gayMode = .off
+                                $0.fullColorOnly = false
+                            }
+                        },
+                        onContinueSearch: { .send(.fetchMoreGalleries) },
+                        onAutoPaginateIfNeeded: { autoPaginationEffectIfNeeded(&state) }
+                    )
                 )
 
             case .filtersButtonTapped:
@@ -318,14 +324,18 @@ public struct DetailSearchReducer: Sendable {
 
     private func refreshClassification(_ state: inout State) -> Effect<Action> {
         ContentFilterListEffectHelper.refreshClassification(
-            rawGalleries: state.galleries,
+            context: ContentFilterContext(
+                rawGalleries: state.galleries,
+                setting: state.setting,
+                inFavorites: false
+            ),
             state: &state.contentFilter,
-            setting: state.setting,
-            inFavorites: false,
-            cancelID: CancelID.fullColorScan,
-            classificationClient: classificationClient,
-            clock: clock,
-            embed: Action.contentFilter
+            runtime: ContentFilterRuntime(
+                cancelID: CancelID.fullColorScan,
+                classificationClient: classificationClient,
+                clock: clock,
+                embed: Action.contentFilter
+            )
         )
     }
 

@@ -142,13 +142,19 @@ struct ClassificationClientTests {
 
     private static func makePreviewHTML(pages: [(page: Int, url: String)]) -> Data {
         let anchors = pages.map({ entry in
-            """
+            let style = [
+                "width:120px",
+                "height:160px",
+                "background:transparent url(\(entry.url)) 0px 0px no-repeat"
+            ].joined(separator: ";")
+            return """
             <a href="https://e-hentai.org/s/tok/\(entry.page)">
-              <div title="Page \(entry.page)" style="width:120px;height:160px;background:transparent url(\(entry.url)) 0px 0px no-repeat"></div>
+              <div title="Page \(entry.page)" style="\(style)"></div>
             </a>
             """
-        }).joined(separator: "\n")
-        return Data("<html><body><div id=\"gdt\">\n\(anchors)\n</div></body></html>".utf8)
+        })
+        let body = anchors.joined(separator: "\n")
+        return Data("<html><body><div id=\"gdt\">\n\(body)\n</div></body></html>".utf8)
     }
 
     @Test
@@ -320,7 +326,12 @@ struct ClassificationClientTests {
             verdict: .passedByPixels,
             updatedDate: clockDate.value
         )
-        await diskCache.upsert(records: [gallery.gid: record], host: .ehentai, accountPartition: "acct-a", now: clockDate.value)
+        await diskCache.upsert(
+            records: [gallery.gid: record],
+            host: .ehentai,
+            accountPartition: "acct-a",
+            now: clockDate.value
+        )
         let fresh = await client.cachedRecords(.ehentai, [gallery.gid])
         #expect(fresh[gallery.gid]?.verdict == .passedByPixels)
 
@@ -328,10 +339,18 @@ struct ClassificationClientTests {
         let expired = await client.cachedRecords(.ehentai, [gallery.gid])
         #expect(expired.isEmpty)
 
-        await diskCache.upsert(records: [gallery.gid: record], host: .ehentai, accountPartition: "acct-a", now: Date(timeIntervalSince1970: 1_000_000))
+        await diskCache.upsert(
+            records: [gallery.gid: record],
+            host: .ehentai,
+            accountPartition: "acct-a",
+            now: Date(timeIntervalSince1970: 1_000_000)
+        )
         await client.clearCache()
-        clockDate.withValue({ _ in })
-        let cleared = await diskCache.loadRecords(host: .ehentai, accountPartition: "acct-a", now: Date(timeIntervalSince1970: 1_000_100))
+        let cleared = await diskCache.loadRecords(
+            host: .ehentai,
+            accountPartition: "acct-a",
+            now: Date(timeIntervalSince1970: 1_000_100)
+        )
         #expect(cleared.isEmpty)
     }
 }

@@ -424,7 +424,6 @@ private actor ClassificationCoordinator {
         budget: BatchBudget
     ) async -> GalleryClassificationRecord? {
         var htmlFetchesRemaining = FullColorSamplingPlan.maximumPreviewPageFetchesPerGallery
-        var imageFetchesRemaining = FullColorSamplingPlan.maximumImageFetchesPerGallery
 
         guard htmlFetchesRemaining > 0, await budget.tryConsumeRequest() else {
             return nil
@@ -437,10 +436,10 @@ private actor ClassificationCoordinator {
         }
         let batchSize = max(1, firstPreviewMap.keys.max() ?? 20)
         var previewMap = firstPreviewMap
-
-        var cachedSheets = [URL: CGImage]()
+        var sampleRunState = SampleRunState(
+            imageFetchesRemaining: FullColorSamplingPlan.maximumImageFetchesPerGallery
+        )
         var sampledPages = Set<Int>()
-        var samples = [FullColorSampleMetrics]()
 
         let initialIndices = FullColorSamplingPlan.selectInnerPageIndices(
             pageCount: gallery.pageCount,
@@ -463,15 +462,13 @@ private actor ClassificationCoordinator {
         await samplePages(
             initialIndices,
             previewMap: previewMap,
-            cachedSheets: &cachedSheets,
-            samples: &samples,
-            imageFetchesRemaining: &imageFetchesRemaining,
+            runState: &sampleRunState,
             budget: budget
         )
 
         var didExpand = false
         let initialAggregation = FullColorSamplingPlan.aggregate(
-            samples: samples,
+            samples: sampleRunState.samples,
             totalPageCount: gallery.pageCount,
             didExpand: false
         )
@@ -485,14 +482,14 @@ private actor ClassificationCoordinator {
                 gid: gallery.gid,
                 versionDigest: digest,
                 verdict: verdict,
-                samples: samples,
+                samples: sampleRunState.samples,
                 updatedDate: now()
             )
         case .needsMoreSamples:
             didExpand = true
             let expandedIndices = FullColorSamplingPlan.selectInnerPageIndices(
                 pageCount: gallery.pageCount,
-                desiredCount: FullColorSamplingPlan.expandedSampleCount - samples.count,
+                desiredCount: FullColorSamplingPlan.expandedSampleCount - sampleRunState.samples.count,
                 alreadySampled: sampledPages
             )
             sampledPages.formUnion(expandedIndices)
@@ -512,9 +509,7 @@ private actor ClassificationCoordinator {
             await samplePages(
                 expandedIndices,
                 previewMap: previewMap,
-                cachedSheets: &cachedSheets,
-                samples: &samples,
-                imageFetchesRemaining: &imageFetchesRemaining,
+                runState: &sampleRunState,
                 budget: budget
             )
         }
@@ -524,7 +519,7 @@ private actor ClassificationCoordinator {
         }
 
         let finalOutcome = FullColorSamplingPlan.aggregate(
-            samples: samples,
+            samples: sampleRunState.samples,
             totalPageCount: gallery.pageCount,
             didExpand: didExpand
         )
@@ -540,17 +535,21 @@ private actor ClassificationCoordinator {
             gid: gallery.gid,
             versionDigest: digest,
             verdict: finalVerdict,
-            samples: samples,
+            samples: sampleRunState.samples,
             updatedDate: now()
         )
+    }
+
+    private struct SampleRunState {
+        var cachedSheets = [URL: CGImage]()
+        var samples = [FullColorSampleMetrics]()
+        var imageFetchesRemaining: Int
     }
 
     private func samplePages(
         _ pages: [Int],
         previewMap: [Int: URL],
-        cachedSheets: inout [URL: CGImage],
-        samples: inout [FullColorSampleMetrics],
-        imageFetchesRemaining: inout Int,
+        runState: inout SampleRunState,
         budget: BatchBudget
     ) async {
         for page in pages {
@@ -564,23 +563,23 @@ private actor ClassificationCoordinator {
             let targetURL = spriteInfo?.plainURL ?? previewURL
 
             let baseImage: CGImage
-            if let inMemorySheet = cachedSheets[targetURL] {
+            if let inMemorySheet = runState.cachedSheets[targetURL] {
                 baseImage = inMemorySheet
             } else if let kingfisherImage = await cachedImageLookup(targetURL),
                       let cgImage = kingfisherImage.cgImage {
-                cachedSheets[targetURL] = cgImage
+                runState.cachedSheets[targetURL] = cgImage
                 baseImage = cgImage
             } else {
-                guard imageFetchesRemaining > 0, await budget.tryConsumeRequest() else {
+                guard runState.imageFetchesRemaining > 0, await budget.tryConsumeRequest() else {
                     break
                 }
-                imageFetchesRemaining -= 1
+                runState.imageFetchesRemaining -= 1
                 guard let imageData = await fetchDataWithStatusCheck(url: targetURL, budget: budget),
                       let decoded = FullColorPixelDetector.decodeCGImage(from: imageData)
                 else {
                     continue
                 }
-                cachedSheets[targetURL] = decoded
+                runState.cachedSheets[targetURL] = decoded
                 baseImage = decoded
             }
 
@@ -600,7 +599,7 @@ private actor ClassificationCoordinator {
             }
 
             if let metric = FullColorPixelDetector.analyze(cgImage: targetCGImage, pageIndex: page) {
-                samples.append(metric)
+                runState.samples.append(metric)
             }
         }
     }

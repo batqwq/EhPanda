@@ -93,10 +93,9 @@ public struct HomeReducer: Sendable {
         var allHomeGalleries: [Gallery] {
             var seen = Set<String>()
             var combined = [Gallery]()
-            for gallery in popularGalleries + frontPageGalleries + toplistsGalleries.values.flatMap({ $0 }) {
-                if seen.insert(gallery.gid).inserted {
-                    combined.append(gallery)
-                }
+            for gallery in popularGalleries + frontPageGalleries + toplistsGalleries.values.flatMap({ $0 })
+            where seen.insert(gallery.gid).inserted {
+                combined.append(gallery)
             }
             return combined
         }

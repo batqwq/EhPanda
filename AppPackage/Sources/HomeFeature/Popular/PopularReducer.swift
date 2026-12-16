@@ -139,14 +139,18 @@ public struct PopularReducer: Sendable {
                     state.galleries = galleries
                     guard state.setting.hasActiveContentFilters else { return .none }
                     return ContentFilterListEffectHelper.refreshClassification(
-                        rawGalleries: galleries,
+                        context: ContentFilterContext(
+                            rawGalleries: galleries,
+                            setting: state.setting,
+                            inFavorites: false
+                        ),
                         state: &state.contentFilter,
-                        setting: state.setting,
-                        inFavorites: false,
-                        cancelID: CancelID.fullColorScan,
-                        classificationClient: classificationClient,
-                        clock: clock,
-                        embed: Action.contentFilter
+                        runtime: ContentFilterRuntime(
+                            cancelID: CancelID.fullColorScan,
+                            classificationClient: classificationClient,
+                            clock: clock,
+                            embed: Action.contentFilter
+                        )
                     )
                 case .failure(let error):
                     state.loadingState = .failed(error)
@@ -156,22 +160,28 @@ public struct PopularReducer: Sendable {
             case .contentFilter(let action):
                 return ContentFilterListEffectHelper.reduce(
                     action,
-                    rawGalleries: state.galleries,
+                    context: ContentFilterContext(
+                        rawGalleries: state.galleries,
+                        setting: state.setting,
+                        inFavorites: false
+                    ),
                     state: &state.contentFilter,
-                    setting: state.setting,
-                    inFavorites: false,
-                    cancelID: CancelID.fullColorScan,
-                    classificationClient: classificationClient,
-                    clock: clock,
-                    onDisableFilters: {
-                        state.$setting.withLock {
-                            $0.gayMode = .off
-                            $0.fullColorOnly = false
-                        }
-                    },
-                    onContinueSearch: { .none },
-                    onAutoPaginateIfNeeded: { .none },
-                    embed: Action.contentFilter
+                    runtime: ContentFilterRuntime(
+                        cancelID: CancelID.fullColorScan,
+                        classificationClient: classificationClient,
+                        clock: clock,
+                        embed: Action.contentFilter
+                    ),
+                    callbacks: ContentFilterCallbacks(
+                        onDisableFilters: {
+                            state.$setting.withLock {
+                                $0.gayMode = .off
+                                $0.fullColorOnly = false
+                            }
+                        },
+                        onContinueSearch: { .none },
+                        onAutoPaginateIfNeeded: { .none }
+                    )
                 )
             }
         }

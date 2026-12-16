@@ -90,22 +90,28 @@ extension HomeReducer {
                 let isTagUpdate: Bool = if case .cacheDetailTags = filterAction { true } else { false }
                 let homeEffect = ContentFilterListEffectHelper.reduce(
                     filterAction,
-                    rawGalleries: state.allHomeGalleries,
+                    context: ContentFilterContext(
+                        rawGalleries: state.allHomeGalleries,
+                        setting: state.setting,
+                        inFavorites: false
+                    ),
                     state: &state.contentFilter,
-                    setting: state.setting,
-                    inFavorites: false,
-                    cancelID: Self.cancelIDForFullColorScan,
-                    classificationClient: classificationClient,
-                    clock: clock,
-                    onDisableFilters: {
-                        state.$setting.withLock {
-                            $0.gayMode = .off
-                            $0.fullColorOnly = false
-                        }
-                    },
-                    onContinueSearch: { .none },
-                    onAutoPaginateIfNeeded: { .none },
-                    embed: Action.contentFilter
+                    runtime: ContentFilterRuntime(
+                        cancelID: Self.cancelIDForFullColorScan,
+                        classificationClient: classificationClient,
+                        clock: clock,
+                        embed: Action.contentFilter
+                    ),
+                    callbacks: ContentFilterCallbacks(
+                        onDisableFilters: {
+                            state.$setting.withLock {
+                                $0.gayMode = .off
+                                $0.fullColorOnly = false
+                            }
+                        },
+                        onContinueSearch: { .none },
+                        onAutoPaginateIfNeeded: { .none }
+                    )
                 )
                 state.reconcileCarouselSelection()
                 guard isTagUpdate else { return homeEffect }
@@ -404,14 +410,18 @@ extension HomeReducer {
             return .none
         }
         return ContentFilterListEffectHelper.refreshClassification(
-            rawGalleries: state.allHomeGalleries,
+            context: ContentFilterContext(
+                rawGalleries: state.allHomeGalleries,
+                setting: state.setting,
+                inFavorites: false
+            ),
             state: &state.contentFilter,
-            setting: state.setting,
-            inFavorites: false,
-            cancelID: Self.cancelIDForFullColorScan,
-            classificationClient: classificationClient,
-            clock: clock,
-            embed: Action.contentFilter
+            runtime: ContentFilterRuntime(
+                cancelID: Self.cancelIDForFullColorScan,
+                classificationClient: classificationClient,
+                clock: clock,
+                embed: Action.contentFilter
+            )
         )
     }
 

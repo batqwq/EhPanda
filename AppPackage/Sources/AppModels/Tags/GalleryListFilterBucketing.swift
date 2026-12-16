@@ -116,7 +116,7 @@ public enum ContentFilterEngine {
         for gallery in galleries {
             let effectiveTags = effectiveTags(for: gallery, cachedDetailTags: cachedDetailTags)
             if setting.gayMode.isActive {
-                guard GayModeClassifier.classify(tags: effectiveTags, mode: setting.gayMode).isPassed else {
+                guard GayModeClassifier.classify(tags: effectiveTags, mode: setting.gayMode) == .passed else {
                     continue
                 }
             }

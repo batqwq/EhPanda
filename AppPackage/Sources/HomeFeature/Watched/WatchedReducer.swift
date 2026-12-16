@@ -318,26 +318,32 @@ public struct WatchedReducer: Sendable {
             case .contentFilter(let action):
                 return ContentFilterListEffectHelper.reduce(
                     action,
-                    rawGalleries: state.galleries,
+                    context: ContentFilterContext(
+                        rawGalleries: state.galleries,
+                        setting: state.setting,
+                        inFavorites: false
+                    ),
                     state: &state.contentFilter,
-                    setting: state.setting,
-                    inFavorites: false,
-                    cancelID: CancelID.fullColorScan,
-                    classificationClient: classificationClient,
-                    clock: clock,
-                    onDisableFilters: {
-                        state.$setting.withLock {
-                            $0.gayMode = .off
-                            $0.fullColorOnly = false
+                    runtime: ContentFilterRuntime(
+                        cancelID: CancelID.fullColorScan,
+                        classificationClient: classificationClient,
+                        clock: clock,
+                        embed: Action.contentFilter
+                    ),
+                    callbacks: ContentFilterCallbacks(
+                        onDisableFilters: {
+                            state.$setting.withLock {
+                                $0.gayMode = .off
+                                $0.fullColorOnly = false
+                            }
+                        },
+                        onContinueSearch: {
+                            state.pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
+                        },
+                        onAutoPaginateIfNeeded: {
+                            autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
                         }
-                    },
-                    onContinueSearch: {
-                        state.pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
-                    },
-                    onAutoPaginateIfNeeded: {
-                        autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
-                    },
-                    embed: Action.contentFilter
+                    )
                 )
 
             case .destination:
@@ -366,14 +372,18 @@ public struct WatchedReducer: Sendable {
 
     private func refreshClassificationEffect(state: inout State) -> Effect<Action> {
         ContentFilterListEffectHelper.refreshClassification(
-            rawGalleries: state.galleries,
+            context: ContentFilterContext(
+                rawGalleries: state.galleries,
+                setting: state.setting,
+                inFavorites: false
+            ),
             state: &state.contentFilter,
-            setting: state.setting,
-            inFavorites: false,
-            cancelID: CancelID.fullColorScan,
-            classificationClient: classificationClient,
-            clock: clock,
-            embed: Action.contentFilter
+            runtime: ContentFilterRuntime(
+                cancelID: CancelID.fullColorScan,
+                classificationClient: classificationClient,
+                clock: clock,
+                embed: Action.contentFilter
+            )
         )
     }
 
