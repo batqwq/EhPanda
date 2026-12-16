@@ -14,7 +14,7 @@ import TestingSupport
 struct ContentFilterSettingTests {
     @MainActor
     @Test
-    func logoutClearsClassificationDiskCache() async {
+    func logoutClearsClassificationDiskCache() async throws {
         let clearedCount = LockIsolated(0)
         var classification = ClassificationClient.noop
         classification.clearCache = {
@@ -23,7 +23,7 @@ struct ContentFilterSettingTests {
 
         var state = SettingReducer.State()
         state.path.append(.account(.init()))
-        let accountID = state.path.ids[0]
+        let accountID = try #require(state.path.ids.first)
 
         let store = TestStore(initialState: state, reducer: SettingReducer.init) {
             $0.analyticsClient = .noop
