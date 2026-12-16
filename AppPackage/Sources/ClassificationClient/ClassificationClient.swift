@@ -8,7 +8,7 @@ import Kingfisher
 import Network
 import NetworkingFeature
 import ParserFeature
-import UIKit
+public import UIKit
 
 public struct ClassificationBatchResult: Equatable, Sendable {
     public init(
