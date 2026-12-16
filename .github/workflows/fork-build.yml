@@ -8,15 +8,38 @@ env:
   SCHEME_NAME: 'EhPanda'
 
 jobs:
-  test:
-    name: Offline Unit Tests (xcode-27)
-    runs-on: xcode-27
+  test-and-ipa:
+    name: Offline Unit Tests & Unsigned IPA (macos-26 / Xcode 27)
+    runs-on: macos-26
     if: ${{ !contains(github.event.head_commit.message, '[skip test]') }}
     permissions:
       contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Select Xcode 27
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          selected=""
+          for candidate in $(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -Vr); do
+            selected="$candidate"
+            break
+          done
+          if [[ -z "$selected" && -d "/Applications/Xcode.app" ]]; then
+            ver=$("/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild" -version | awk '/Xcode /{print $2}')
+            major="${ver%%.*}"
+            if [[ -n "$major" && "$major" -ge 27 ]]; then
+              selected="/Applications/Xcode.app"
+            fi
+          fi
+          if [[ -z "$selected" ]]; then
+            echo "::error::No Xcode 27+ installation found in /Applications"
+            exit 1
+          fi
+          echo "Selecting $selected"
+          sudo xcode-select -s "$selected"
+          xcodebuild -version
       - name: Install iOS 27 Platform
         uses: nick-fields/retry@v4
         with:
@@ -24,17 +47,47 @@ jobs:
           max_attempts: 10
           timeout_minutes: 999
           command: xcodebuild -downloadPlatform iOS
-      - name: Show Xcode version
-        run: xcodebuild -version
       - name: Run offline unit tests
-        run: xcodebuild clean test
-          -skipMacroValidation
-          -skipPackagePluginValidation
-          -scheme ${{ env.SCHEME_NAME }}
-          -testPlan FeatureTests
-          -destination 'platform=iOS Simulator,name=iPhone Air,OS=27.0'
-          -onlyUsePackageVersionsFromResolvedFile
-          -resultBundlePath '${{ runner.temp }}/ForkFeatureTests.xcresult'
+        run: |
+          set -euo pipefail
+          SIM_UDID=$(python3 - <<'PY'
+          import json, subprocess, sys
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          runtimes = sorted([k for k in data["devices"] if "iOS-27" in k], reverse=True)
+          for rt in runtimes:
+              devs = data["devices"][rt]
+              for pref in ("iPhone Air", "iPhone 17", "iPhone 16", "iPhone"):
+                  for d in devs:
+                      if d.get("isAvailable") and pref in d.get("name", ""):
+                          print(d["udid"])
+                          sys.exit(0)
+          rt_list = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "-j"]))["runtimes"]
+          ios27 = sorted(
+              [r for r in rt_list if r.get("isAvailable") and "iOS-27" in r.get("identifier", "")],
+              key=lambda r: r["version"],
+              reverse=True,
+          )
+          dt_list = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devicetypes", "-j"]))["devicetypes"]
+          iphone_dt = next((d["identifier"] for d in dt_list if "iPhone-Air" in d["identifier"]), None) or next(
+              d["identifier"] for d in dt_list if "iPhone" in d["identifier"]
+          )
+          udid = subprocess.check_output(
+              ["xcrun", "simctl", "create", "EhPanda-CI-iPhone", iphone_dt, ios27[0]["identifier"]],
+              text=True,
+          ).strip()
+          print(udid)
+          PY
+          )
+          echo "Using simulator UDID: $SIM_UDID"
+          xcodebuild test \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
+            -scheme "${{ env.SCHEME_NAME }}" \
+            -testPlan FeatureTests \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath "${{ runner.temp }}/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -resultBundlePath "${{ runner.temp }}/ForkFeatureTests.xcresult"
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
@@ -42,31 +95,13 @@ jobs:
           name: fork-feature-test-results
           path: ${{ runner.temp }}/ForkFeatureTests.xcresult
           if-no-files-found: ignore
-
-  build-ipa:
-    name: Export Unsigned IPA (xcode-27)
-    needs: test
-    runs-on: xcode-27
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Install iOS 27 Platform
-        uses: nick-fields/retry@v4
-        with:
-          retry_on: error
-          max_attempts: 10
-          timeout_minutes: 999
-          command: xcodebuild -downloadPlatform iOS
-      - name: Show Xcode version
-        run: xcodebuild -version
       - name: Archive unsigned build
         run: xcodebuild archive
           -skipMacroValidation
           -skipPackagePluginValidation
           -scheme ${{ env.SCHEME_NAME }}
           -destination 'generic/platform=iOS'
+          -derivedDataPath '${{ runner.temp }}/DerivedData'
           -onlyUsePackageVersionsFromResolvedFile
           -archivePath '${{ runner.temp }}/builds/EhPanda.xcarchive'
           CODE_SIGN_IDENTITY=
