@@ -88,7 +88,7 @@ extension HomeReducer {
 
             case .contentFilter(let filterAction):
                 let isTagUpdate: Bool = if case .cacheDetailTags = filterAction { true } else { false }
-                let homeEffect = ContentFilterListEffectHelper.reduce(
+                let outcome = ContentFilterListEffectHelper.reduce(
                     filterAction,
                     context: ContentFilterContext(
                         rawGalleries: state.allHomeGalleries,
@@ -101,18 +101,15 @@ extension HomeReducer {
                         classificationClient: classificationClient,
                         clock: clock,
                         embed: Action.contentFilter
-                    ),
-                    callbacks: ContentFilterCallbacks(
-                        onDisableFilters: {
-                            state.$setting.withLock {
-                                $0.gayMode = .off
-                                $0.fullColorOnly = false
-                            }
-                        },
-                        onContinueSearch: { .none },
-                        onAutoPaginateIfNeeded: { .none }
                     )
                 )
+                if outcome.followUp == .disableFilters {
+                    state.$setting.withLock {
+                        $0.gayMode = .off
+                        $0.fullColorOnly = false
+                    }
+                }
+                let homeEffect = outcome.effect
                 state.reconcileCarouselSelection()
                 guard isTagUpdate else { return homeEffect }
                 var forwardEffects = [homeEffect]

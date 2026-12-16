@@ -158,7 +158,7 @@ public struct PopularReducer: Sendable {
                 return .none
 
             case .contentFilter(let action):
-                return ContentFilterListEffectHelper.reduce(
+                let outcome = ContentFilterListEffectHelper.reduce(
                     action,
                     context: ContentFilterContext(
                         rawGalleries: state.galleries,
@@ -171,18 +171,15 @@ public struct PopularReducer: Sendable {
                         classificationClient: classificationClient,
                         clock: clock,
                         embed: Action.contentFilter
-                    ),
-                    callbacks: ContentFilterCallbacks(
-                        onDisableFilters: {
-                            state.$setting.withLock {
-                                $0.gayMode = .off
-                                $0.fullColorOnly = false
-                            }
-                        },
-                        onContinueSearch: { .none },
-                        onAutoPaginateIfNeeded: { .none }
                     )
                 )
+                if outcome.followUp == .disableFilters {
+                    state.$setting.withLock {
+                        $0.gayMode = .off
+                        $0.fullColorOnly = false
+                    }
+                }
+                return outcome.effect
             }
         }
         .haptics(

@@ -48,19 +48,20 @@ public struct ContentFilterRuntime<Action, CancelID: Hashable & Sendable>: Senda
     }
 }
 
-public struct ContentFilterCallbacks<Action> {
-    public let onDisableFilters: () -> Void
-    public let onContinueSearch: () -> Effect<Action>
-    public let onAutoPaginateIfNeeded: () -> Effect<Action>
+public enum ContentFilterFollowUp: Equatable, Sendable {
+    case none
+    case disableFilters
+    case continueSearch
+    case checkAutoPagination
+}
 
-    public init(
-        onDisableFilters: @escaping () -> Void,
-        onContinueSearch: @escaping () -> Effect<Action>,
-        onAutoPaginateIfNeeded: @escaping () -> Effect<Action>
-    ) {
-        self.onDisableFilters = onDisableFilters
-        self.onContinueSearch = onContinueSearch
-        self.onAutoPaginateIfNeeded = onAutoPaginateIfNeeded
+public struct ContentFilterReduceResult<Action> {
+    public let effect: Effect<Action>
+    public let followUp: ContentFilterFollowUp
+
+    public init(effect: Effect<Action>, followUp: ContentFilterFollowUp = .none) {
+        self.effect = effect
+        self.followUp = followUp
     }
 }
 
@@ -137,23 +138,24 @@ public enum ContentFilterListEffectHelper {
         _ action: ContentFilterAction,
         context: ContentFilterContext,
         state: inout ContentFilterListState,
-        runtime: ContentFilterRuntime<Action, ID>,
-        callbacks: ContentFilterCallbacks<Action>
-    ) -> Effect<Action> {
+        runtime: ContentFilterRuntime<Action, ID>
+    ) -> ContentFilterReduceResult<Action> {
         switch action {
         case .toggleUnknown:
             state.showsUnknownGalleries.toggle()
-            return .none
+            return ContentFilterReduceResult(effect: .none)
 
         case .continueSearch:
-            return callbacks.onContinueSearch()
+            return ContentFilterReduceResult(effect: .none, followUp: .continueSearch)
 
         case .resumeScan:
-            return refreshClassification(
-                context: context,
-                state: &state,
-                runtime: runtime,
-                scanMode: .manualResume
+            return ContentFilterReduceResult(
+                effect: refreshClassification(
+                    context: context,
+                    state: &state,
+                    runtime: runtime,
+                    scanMode: .manualResume
+                )
             )
 
         case .disableFilters:
@@ -162,57 +164,71 @@ public enum ContentFilterListEffectHelper {
                 state.fullColorScanStatus = .idle
             }
             state.showsUnknownGalleries = false
-            callbacks.onDisableFilters()
-            return .cancel(id: runtime.cancelID)
+            return ContentFilterReduceResult(
+                effect: .cancel(id: runtime.cancelID),
+                followUp: .disableFilters
+            )
 
         case .settingsChanged:
             state.autoPagedThisCycle = false
             if !context.setting.contentFiltersActive(inFavorites: context.inFavorites) {
                 state.showsUnknownGalleries = false
             }
-            return refreshClassification(
-                context: context,
-                state: &state,
-                runtime: runtime
+            return ContentFilterReduceResult(
+                effect: refreshClassification(
+                    context: context,
+                    state: &state,
+                    runtime: runtime
+                )
             )
 
         case .hostChanged:
             state.classificationRecords.removeAll()
             state.autoPagedThisCycle = false
-            return refreshClassification(
-                context: context,
-                state: &state,
-                runtime: runtime
+            return ContentFilterReduceResult(
+                effect: refreshClassification(
+                    context: context,
+                    state: &state,
+                    runtime: runtime
+                )
             )
 
         case let .cacheDetailTags(gid, tags):
-            guard !tags.isEmpty, state.cachedDetailTags[gid] != tags else { return .none }
+            guard !tags.isEmpty, state.cachedDetailTags[gid] != tags else {
+                return ContentFilterReduceResult(effect: .none)
+            }
             state.cachedDetailTags[gid] = tags
-            return refreshClassification(
-                context: context,
-                state: &state,
-                runtime: runtime
+            return ContentFilterReduceResult(
+                effect: refreshClassification(
+                    context: context,
+                    state: &state,
+                    runtime: runtime
+                )
             )
 
         case .setMinimalDisplayMode(let isMinimal):
             state.isMinimalDisplayMode = isMinimal
-            return .none
+            return ContentFilterReduceResult(effect: .none)
 
         case .loadCachedRecordsDone(let records):
-            guard !records.isEmpty else { return .none }
+            guard !records.isEmpty else { return ContentFilterReduceResult(effect: .none) }
             state.classificationRecords.merge(records, uniquingKeysWith: { _, latest in latest })
-            return .none
+            return ContentFilterReduceResult(effect: .none)
 
         case let .fullColorScanBegan(generation, candidateCount):
-            guard generation == state.scanGeneration else { return .none }
+            guard generation == state.scanGeneration else {
+                return ContentFilterReduceResult(effect: .none)
+            }
             state.fullColorScanStatus = .scanning(remainingCount: candidateCount)
-            return .none
+            return ContentFilterReduceResult(effect: .none)
 
         case let .fullColorScanDone(generation, result):
-            guard generation == state.scanGeneration else { return .none }
+            guard generation == state.scanGeneration else {
+                return ContentFilterReduceResult(effect: .none)
+            }
             state.classificationRecords.merge(result.records, uniquingKeysWith: { _, latest in latest })
             state.fullColorScanStatus = result.scanStatus
-            return callbacks.onAutoPaginateIfNeeded()
+            return ContentFilterReduceResult(effect: .none, followUp: .checkAutoPagination)
         }
     }
 

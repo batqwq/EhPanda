@@ -118,7 +118,7 @@ public struct DetailSearchReducer: Sendable {
                 return .none
 
             case .contentFilter(let filterAction):
-                return ContentFilterListEffectHelper.reduce(
+                let outcome = ContentFilterListEffectHelper.reduce(
                     filterAction,
                     context: ContentFilterContext(
                         rawGalleries: state.galleries,
@@ -131,18 +131,24 @@ public struct DetailSearchReducer: Sendable {
                         classificationClient: classificationClient,
                         clock: clock,
                         embed: Action.contentFilter
-                    ),
-                    callbacks: ContentFilterCallbacks(
-                        onDisableFilters: {
-                            state.$setting.withLock {
-                                $0.gayMode = .off
-                                $0.fullColorOnly = false
-                            }
-                        },
-                        onContinueSearch: { .send(.fetchMoreGalleries) },
-                        onAutoPaginateIfNeeded: { autoPaginationEffectIfNeeded(&state) }
                     )
                 )
+                switch outcome.followUp {
+                case .none:
+                    return outcome.effect
+                case .disableFilters:
+                    state.$setting.withLock {
+                        $0.gayMode = .off
+                        $0.fullColorOnly = false
+                    }
+                    return outcome.effect
+                case .continueSearch:
+                    return state.pageNumber.hasNextPage()
+                        ? .merge(outcome.effect, .send(.fetchMoreGalleries))
+                        : outcome.effect
+                case .checkAutoPagination:
+                    return .merge(outcome.effect, autoPaginationEffectIfNeeded(&state))
+                }
 
             case .filtersButtonTapped:
                 state.destination = .filters(FiltersReducer.State())

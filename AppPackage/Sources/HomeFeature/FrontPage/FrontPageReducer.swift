@@ -319,7 +319,7 @@ public struct FrontPageReducer: Sendable {
                 return .none
 
             case .contentFilter(let action):
-                return ContentFilterListEffectHelper.reduce(
+                let outcome = ContentFilterListEffectHelper.reduce(
                     action,
                     context: ContentFilterContext(
                         rawGalleries: state.galleries,
@@ -332,22 +332,24 @@ public struct FrontPageReducer: Sendable {
                         classificationClient: classificationClient,
                         clock: clock,
                         embed: Action.contentFilter
-                    ),
-                    callbacks: ContentFilterCallbacks(
-                        onDisableFilters: {
-                            state.$setting.withLock {
-                                $0.gayMode = .off
-                                $0.fullColorOnly = false
-                            }
-                        },
-                        onContinueSearch: {
-                            state.pageNumber.hasNextPage() ? .send(.fetchMoreGalleries) : .none
-                        },
-                        onAutoPaginateIfNeeded: {
-                            autoPaginateIfNeeded(state: &state, cursorAdvanced: true)
-                        }
                     )
                 )
+                switch outcome.followUp {
+                case .none:
+                    return outcome.effect
+                case .disableFilters:
+                    state.$setting.withLock {
+                        $0.gayMode = .off
+                        $0.fullColorOnly = false
+                    }
+                    return outcome.effect
+                case .continueSearch:
+                    return state.pageNumber.hasNextPage()
+                        ? .merge(outcome.effect, .send(.fetchMoreGalleries))
+                        : outcome.effect
+                case .checkAutoPagination:
+                    return .merge(outcome.effect, autoPaginateIfNeeded(state: &state, cursorAdvanced: true))
+                }
 
             case .destination:
                 return .none
