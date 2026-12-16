@@ -559,7 +559,10 @@ private actor ClassificationCoordinator {
         budget: BatchBudget
     ) async {
         for page in pages {
-            if Task.isCancelled || isReaderActive || (await budget.isRateLimited()) {
+            if Task.isCancelled || isReaderActive {
+                break
+            }
+            if await budget.isRateLimited() {
                 break
             }
             guard let previewURL = previewMap[page] else {
