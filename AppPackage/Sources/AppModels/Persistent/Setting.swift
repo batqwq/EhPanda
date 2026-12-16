@@ -299,6 +299,10 @@ extension Setting {
         gayMode.isActive || fullColorOnly
     }
 
+    public mutating func toggleGayModeFromQuickControl() {
+        gayMode = gayMode.isActive ? .off : .standard
+    }
+
     public func contentFiltersActive(inFavorites: Bool) -> Bool {
         guard hasActiveContentFilters else { return false }
         return !inFavorites || applyContentFiltersToFavorites

@@ -27,7 +27,7 @@ public struct GalleryContentFilterMenu: View {
         Menu {
             Button {
                 $setting.withLock {
-                    $0.gayMode = $0.gayMode.isActive ? .off : .standard
+                    $0.toggleGayModeFromQuickControl()
                 }
             } label: {
                 Label(
