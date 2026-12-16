@@ -3,6 +3,7 @@ public import AppModels
 import AutomationIdentifiers
 import Resources
 import SFSafeSymbols
+import SFSafeSymbolsExt
 public import SwiftUI
 
 public struct GalleryContentFilterPresentation: Equatable, Sendable {
@@ -241,11 +242,10 @@ public struct ContentFilterAllFilteredView: View {
                 .buttonStyle(.borderedProminent)
             }
             if !presentation.unknownGalleries.isEmpty {
-                Button(
-                    presentation.showsUnknown
-                        ? .RLocalizable.contentFilterActionHideUnknown
-                        : .RLocalizable.contentFilterActionViewUnknown
-                ) {
+                let toggleTitle: LocalizedStringResource = presentation.showsUnknown
+                    ? .RLocalizable.contentFilterActionHideUnknown
+                    : .RLocalizable.contentFilterActionViewUnknown
+                Button(toggleTitle) {
                     actions?.toggleUnknown()
                 }
                 .buttonStyle(.bordered)
