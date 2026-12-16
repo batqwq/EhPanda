@@ -182,13 +182,12 @@ public enum FullColorPixelDetector {
         var sumB = 0.0
 
         bytes.withUnsafeBytes { rawBuffer in
-            let ptr = rawBuffer.bindMemory(to: UInt8.self)
             var byteOffset = 0
             for _ in 0..<totalPixels {
-                let redByte = ptr.load(fromByteOffset: byteOffset, as: UInt8.self)
-                let greenByte = ptr.load(fromByteOffset: byteOffset + 1, as: UInt8.self)
-                let blueByte = ptr.load(fromByteOffset: byteOffset + 2, as: UInt8.self)
-                let alphaByte = ptr.load(fromByteOffset: byteOffset + 3, as: UInt8.self)
+                let redByte = rawBuffer.load(fromByteOffset: byteOffset, as: UInt8.self)
+                let greenByte = rawBuffer.load(fromByteOffset: byteOffset + 1, as: UInt8.self)
+                let blueByte = rawBuffer.load(fromByteOffset: byteOffset + 2, as: UInt8.self)
+                let alphaByte = rawBuffer.load(fromByteOffset: byteOffset + 3, as: UInt8.self)
                 byteOffset += 4
 
                 let lab: LabColor
